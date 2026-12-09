@@ -1,0 +1,28 @@
+{
+  "format": "cue-soundboard-show",
+  "version": 2,
+  "exportedAt": "2026-12-08T00:00:00.000Z",
+  "show": { "name": "Example show" },
+  "pages": [],
+  "sounds": [],
+  "cues": [
+    {
+      "number": "1",
+      "kind": "manual",
+      "title": "House to half",
+      "note": "Edit or delete this template cue",
+      "soundId": null,
+      "targetCueId": null,
+      "waitSec": null,
+      "volume": null,
+      "loop": false,
+      "followMode": "manual",
+      "followWaitSec": 3,
+      "fadeSec": 2,
+      "fadeToVolume": 0,
+      "soundKey": null,
+      "targetIndex": null,
+      "order": 0
+    }
+  ]
+}

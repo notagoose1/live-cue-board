@@ -1,0 +1,41 @@
+/* ============================================================
+   Live Cue Board themes — safe to edit.
+   Change any color below and reload. Dark is the backstage
+   default; light is for setup in a bright room.
+   ============================================================ */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0b0f;
+  --surface: #17171e;
+  --surface-2: #23232d;
+  --text: #faf7ee;
+  --dim: #b8b3a8;
+  --border: #3a3a46;
+  --accent: #2ee06f;      /* GO / playing */
+  --accent-ink: #2ee06f;
+  --on-accent: #06230f;
+  --standby: #f5b301;     /* standby cue */
+  --standby-ink: #f5b301;
+  --on-standby: #2a1d00;
+  --stop: #ff5147;        /* panic stop */
+  --radius: 14px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4f6;
+  --surface: #ffffff;
+  --surface-2: #e9e9f0;
+  --text: #16161c;
+  --dim: #565664;
+  --border: #d2d2dd;
+  --accent: #22c55e;
+  --accent-ink: #15803d;
+  --on-accent: #052e12;
+  --standby: #f5b301;
+  --standby-ink: #92400e;
+  --on-standby: #2a1d00;
+  --stop: #dc2626;
+  --radius: 14px;
+}
