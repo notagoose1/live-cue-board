@@ -45,6 +45,12 @@ function titleFromFileName(name) {
   return name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ").trim().slice(0, 120) || "Untitled sound";
 }
+// MP4/MOV/WebM containers play their audio track only; no video is shown.
+function isAudioMime(mimeType) {
+  return !!mimeType && (mimeType.indexOf("audio/") === 0 ||
+    mimeType === "video/mp4" || mimeType === "video/quicktime" ||
+    mimeType === "video/webm");
+}
 function mimeForFile(file) {
   if (file.type && file.type !== "application/octet-stream") return file.type;
   return window.LCBGitHub.mimeForFileName(file.name) || file.type || "";

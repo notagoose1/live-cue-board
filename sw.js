@@ -8,7 +8,7 @@
 // - Project sound files (sounds/*): cache-first once fetched, so a sound
 //   that has loaded once keeps playing with no network.
 // Bump CACHE_VERSION when you change the app code files.
-var CACHE_VERSION = "live-cue-board-v1";
+var CACHE_VERSION = "live-cue-board-v2";
 var SHELL = [
   "./",
   "index.html",
@@ -24,14 +24,19 @@ var SHELL = [
   "js/project-files.js",
   "js/views.js",
   "js/controls.js",
-  "icons/icon-192.png",
-  "icons/icon-512.png",
+  "icons/icon.svg",
 ];
 
 self.addEventListener("install", function (event) {
+  // Cache each shell file on its own: one missing file (for example the
+  // PNG icons, which do not always make it into the GitHub repo) must
+  // never take down the whole offline cache. cache.addAll is atomic —
+  // a single 404 rejects everything.
   event.waitUntil(
     caches.open(CACHE_VERSION).then(function (cache) {
-      return cache.addAll(SHELL);
+      return Promise.all(SHELL.map(function (path) {
+        return cache.add(path).catch(function () { /* keep going */ });
+      }));
     }).then(function () { return self.skipWaiting(); })
   );
 });

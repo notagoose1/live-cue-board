@@ -9,8 +9,8 @@ function addLocalFiles(files, pageId) {
         : "Saving " + file.name + " (" + fmtFileSize(file.size) + ") on this device…";
       render();
       var mimeType = mimeForFile(file);
-      if (!mimeType || mimeType.indexOf("audio/") !== 0) {
-        errors.push(file.name + " does not look like an audio file.");
+      if (!isAudioMime(mimeType)) {
+        errors.push(file.name + " does not look like an audio file. MP4/MOV files work too \u2014 only their audio track plays.");
         return;
       }
       var localKey = uid("local");

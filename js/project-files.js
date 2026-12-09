@@ -7,7 +7,8 @@
 // plain file:// page, browsers block those reads; everything stored on
 // the device still works.
 function canReadProjectFiles() {
-  return location.protocol === "http:" || location.protocol === "https:";
+  return typeof fetch === "function" &&
+    (location.protocol === "http:" || location.protocol === "https:");
 }
 function fetchText(path) {
   return fetch(path + "?v=" + Date.now(), { cache: "no-store" })

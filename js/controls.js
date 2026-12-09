@@ -337,8 +337,8 @@ document.addEventListener("change", function (event) {
       target.value = "";
       if (!sound || !file) break;
       var mimeType = mimeForFile(file);
-      if (!mimeType || mimeType.indexOf("audio/") !== 0) {
-        dialogErrors = [file.name + " does not look like an audio file."];
+      if (!isAudioMime(mimeType)) {
+        dialogErrors = [file.name + " does not look like an audio file. MP4/MOV files work too \u2014 only their audio track plays."];
         render();
         break;
       }

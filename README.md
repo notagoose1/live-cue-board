@@ -26,6 +26,24 @@ Open source (MIT). Plain HTML/CSS/JavaScript in grouped, readable files —
 4. Add sounds with the **+** button. Files you pick are stored on that
    device and play from there, offline, at any size.
 
+### On a phone / iPad
+
+Do **not** unzip the ZIP on the phone and open `index.html` from the
+Files app — phone file viewers block the app's other files, so it opens
+blank or does nothing. Instead:
+
+1. Open the app's **GitHub Pages link** in Chrome (Android) or Safari
+   (iPhone/iPad). The repo owner enables it once: repo **Settings →
+   Pages → Deploy from a branch → `main` / root**. On a free GitHub
+   account the repo has to be **public** for Pages to serve it.
+2. Android Chrome: tap **Install app** (in the app header or the ⋮
+   menu). iPhone/iPad Safari: **Share → Add to Home Screen**.
+3. Open it from the home-screen icon. After that first load it runs
+   offline, and sounds you add stay on the phone.
+
+No Pages link yet? Use the Muse **Follies Soundboard** app on the
+phone — same cue board, nothing to install.
+
 ### Option B — install as an app (offline + home-screen icon)
 
 Browsers only offer **Install app** when the folder is served over

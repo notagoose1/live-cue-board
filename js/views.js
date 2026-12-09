@@ -123,8 +123,10 @@ function renderShow() {
   var html = "";
   if (!show() || list.length === 0) {
     html += '<div class="empty"><b>' + (!show() ? "No show yet" : "This cue list is empty") +
-      '</b><p>Add sounds with the + button, then build the numbered cue list in Setup.</p>' +
-      (state.locked ? "" : '<button type="button" class="pill standby" data-action="view" data-view="setup">Go to Setup</button>') +
+      '</b><p>Add your sounds, then build the numbered cue list in Setup. GO fires them in order.</p>' +
+      (state.locked ? "" :
+        '<button type="button" class="pill accent" data-action="open-add">Add sounds</button> ' +
+        '<button type="button" class="pill standby" data-action="view" data-view="setup">Go to Setup</button>') +
       "</div>";
   } else {
     html += '<p class="small dim">' + (state.locked
@@ -479,7 +481,7 @@ function renderAddDialog() {
     (storageInfo ? " " + fmtFileSize(storageInfo.available) + " of browser storage free." : "") + "</p>";
   html += '<div class="dropzone" id="dropzone"><p class="small dim">Drag sound files here, or</p>' +
     '<label class="pill accent" style="display:inline-block">Choose sound files' +
-    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose sound files from this device"></label></div>';
+    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose sound files from this device"></label></div>';
   html += "<h3>From GitHub</h3>" +
     '<p class="small dim">Paste a raw file link from the live-cue-board repo, or — for files over ' +
     "100 MB — a Release download or Git LFS media link. GitHub sounds stream, so they need internet.</p>" +
@@ -526,7 +528,7 @@ function renderOptionsDialog(sound) {
   }
   html += '<div class="row"><label class="pill" style="display:inline-block">' +
     (missingLocal.has(sound.id) ? "Re-link file on this device" : "Use file from this device") +
-    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff" data-action-change="replace-local" data-id="' +
+    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" data-action-change="replace-local" data-id="' +
     esc(sound.id) + '" style="display:none" aria-label="Choose a local file for ' + esc(sound.title) + '"></label>' +
     '<span class="small dim">Any size — stays on this device, plays offline.</span></div>';
   html += '<div class="row" style="margin-top:0.5rem"><input type="url" class="text grow" id="opt-github-url" placeholder="Paste GitHub raw / LFS / Release link" aria-label="GitHub link for ' + esc(sound.title) + '">' +
@@ -589,6 +591,6 @@ function render() {
   }
   if (view === "show" && state.settings.autoScrollStandby) {
     var row = document.querySelector("li.cue.standby");
-    if (row) row.scrollIntoView({ block: "nearest" });
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }
 }
