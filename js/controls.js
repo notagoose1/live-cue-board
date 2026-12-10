@@ -52,6 +52,7 @@ function readInspector(cue) {
     countdownAutoRun: cue.countdownAutoRun,
     fadeInSec: cue.fadeInSec,
     fadeOutSec: cue.fadeOutSec,
+    crossfadeSec: cue.crossfadeSec || 0,
   };
   if (cue.kind === "sound") {
     fields.soundId = fieldValue("cue-sound") || null;
@@ -60,6 +61,7 @@ function readInspector(cue) {
     fields.loop = checked("cue-loop");
     fields.fadeInSec = num("cue-fade-in", "Fade in", 0, 60, 0);
     fields.fadeOutSec = num("cue-fade-out", "Fade out", 0, 60, 0);
+    fields.crossfadeSec = num("cue-crossfade", "Crossfade to next cue", 0, 60, 0);
   }
   if (cue.kind === "wait") {
     fields.waitSec = num("cue-wait", "Wait length", 0.5, 600, cue.waitSec || 1);
@@ -360,6 +362,9 @@ document.addEventListener("click", function (event) {
         draftFields.countdownAutoRun = false;
       } else if (preset === "follow") {
         draftFields.followMode = "follow";
+      } else if (preset === "crossfade") {
+        draftFields.followMode = "follow";
+        if (!(draftFields.crossfadeSec > 0)) draftFields.crossfadeSec = 3;
       } else if (preset === "continue") {
         draftFields.followMode = "continue";
       } else if (preset === "countdown") {
@@ -544,10 +549,12 @@ document.addEventListener("click", function (event) {
         if (pInst.el.paused) {
           pInst.el.play().catch(function () {});
           scheduleFadeOut(pInst);
+          scheduleCrossfadeForInstance(pInst);
         } else {
           pInst.el.pause();
           if (pInst.fadeOutTimer) clearTimeout(pInst.fadeOutTimer);
           pInst.fadeOutTimer = null;
+          clearCrossfadeTimer(pInst);
         }
         render();
       }
@@ -802,6 +809,11 @@ document.addEventListener("input", function (event) {
     case "cue-fade-out-slider": {
       var fadeOutEl = document.getElementById("cue-fade-out");
       if (fadeOutEl) { fadeOutEl.value = target.value; saveCueDraft(); }
+      break;
+    }
+    case "cue-crossfade-slider": {
+      var crossfadeEl = document.getElementById("cue-crossfade");
+      if (crossfadeEl) { crossfadeEl.value = target.value; saveCueDraft(); }
       break;
     }
   }

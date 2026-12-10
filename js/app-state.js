@@ -138,6 +138,7 @@ function normalizeCue(cue) {
   cue.countdownAutoRun = !!cue.countdownAutoRun;
   if (typeof cue.fadeInSec !== "number") cue.fadeInSec = 0;
   if (typeof cue.fadeOutSec !== "number") cue.fadeOutSec = 0;
+  if (typeof cue.crossfadeSec !== "number") cue.crossfadeSec = 0;
   return cue;
 }
 function normalizeSound(sound) {

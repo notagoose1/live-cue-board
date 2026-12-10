@@ -21,4 +21,5 @@ The hosted page, this download, and GitHub all run these same files.
 - **Backspace** or **Escape** stops everything.
 - Tap a soundboard tile to play it. Tap it again to stop it.
 - **Shows** switches shows. **?** opens help.
-- Cues can fade in/out and count down. Notes and a show log live in Show.
+- Cues can fade in/out, crossfade into the next song, and count down.
+  Notes and a show log live in Show. Changelog is in Settings.

@@ -1,9 +1,14 @@
 // Live Cue Board — playback engine (GO, cues, fades, stops).
 // ---------- playback engine ----------
+function clearCrossfadeTimer(inst) {
+  if (inst && inst.crossfadeTimer) clearTimeout(inst.crossfadeTimer);
+  if (inst) inst.crossfadeTimer = null;
+}
 function removeInstance(key) {
   var inst = instances.get(key);
   if (inst && inst.fadeTimer) clearInterval(inst.fadeTimer);
   if (inst && inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+  clearCrossfadeTimer(inst);
   instances.delete(key);
 }
 function stopInstance(key) {
@@ -68,6 +73,47 @@ function scheduleFadeOut(inst) {
     }
   }, remainingMs);
 }
+// Crossfade into the next song: with auto-follow ("next when this
+// finishes"), start the next sound cue crossfadeSec before this one
+// ends. fireCue then fades this cue out while the next fades in, so
+// the two overlap instead of one ending before the other starts.
+function scheduleCrossfade(inst, nextCueId) {
+  clearCrossfadeTimer(inst);
+  if (!inst || !inst.crossfadeSec || inst.el.loop || inst.el.paused) return;
+  var next = cues().find(function (c) { return c.id === nextCueId; });
+  if (!next || next.kind !== "sound") return;
+  var duration = isFinite(inst.el.duration) && inst.el.duration > 0
+    ? inst.el.duration : inst.durationSec;
+  if (!duration) {
+    inst.el.addEventListener("loadedmetadata", function onMeta() {
+      inst.el.removeEventListener("loadedmetadata", onMeta);
+      if (instances.get(inst.key) === inst) {
+        scheduleCrossfade(inst, nextCueId);
+      }
+    });
+    return;
+  }
+  var remainingMs = Math.max(0,
+    (duration - inst.crossfadeSec - inst.el.currentTime) * 1000);
+  inst.crossfadeTimer = setTimeout(function () {
+    inst.crossfadeTimer = null;
+    var stillPending = pendingFollow.some(function (p) {
+      return p.instanceKey === inst.key && p.nextCueId === nextCueId;
+    });
+    if (instances.get(inst.key) !== inst || inst.el.paused ||
+        !stillPending || standbyId() !== nextCueId) return;
+    var list = cues();
+    var idx = list.findIndex(function (c) { return c.id === nextCueId; });
+    if (list[idx]) fireCue(list[idx], idx, 0);
+  }, remainingMs);
+}
+function scheduleCrossfadeForInstance(inst) {
+  if (!inst) return;
+  var pending = pendingFollow.find(function (p) {
+    return p.instanceKey === inst.key;
+  });
+  if (pending) scheduleCrossfade(inst, pending.nextCueId);
+}
 function playInstance(key, cueId, sound, title, level, loop, opts) {
   var options = opts || {};
   var src = soundSrc(sound);
@@ -85,12 +131,14 @@ function playInstance(key, cueId, sound, title, level, loop, opts) {
       inst.el.pause();
       if (inst.fadeTimer) clearInterval(inst.fadeTimer);
       if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+      clearCrossfadeTimer(inst);
     }
     var el = new Audio(src);
     el.preload = "auto";
     inst = { key: key, el: el, src: src, soundId: sound.id, cueId: cueId,
       title: title, level: level, fadeTimer: null, fadeOutTimer: null,
-      fadeOutSec: 0, durationSec: null };
+      crossfadeTimer: null, fadeOutSec: 0, crossfadeSec: 0,
+      durationSec: null };
     instances.set(key, inst);
     el.addEventListener("ended", function () {
       removeInstance(key);
@@ -118,6 +166,7 @@ function playInstance(key, cueId, sound, title, level, loop, opts) {
   }
   if (inst.fadeTimer) clearInterval(inst.fadeTimer);
   if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+  clearCrossfadeTimer(inst);
   inst.fadeTimer = null;
   inst.fadeOutTimer = null;
   inst.key = key;
@@ -125,6 +174,7 @@ function playInstance(key, cueId, sound, title, level, loop, opts) {
   inst.soundId = sound.id;
   inst.title = title;
   inst.fadeOutSec = options.fadeOutSec || 0;
+  inst.crossfadeSec = options.crossfadeSec || 0;
   inst.durationSec = options.durationSec || sound.durationSec || null;
   inst.el.loop = !!loop;
   var fadeInSec = options.fadeInSec || 0;
@@ -158,6 +208,7 @@ function settleAfter(cue, index, depth) {
     if (cue.kind === "sound" && !cue.loop && instances.has("cue:" + cue.id)) {
       pendingFollow = pendingFollow.filter(function (p) { return p.instanceKey !== "cue:" + cue.id; });
       pendingFollow.push({ instanceKey: "cue:" + cue.id, nextCueId: next.id });
+      scheduleCrossfade(instances.get("cue:" + cue.id), next.id);
       render();
     } else if (cue.kind === "fade") {
       pendingAuto = { cueId: next.id, endsAt: Date.now() + cue.fadeSec * 1000, totalSec: cue.fadeSec };
@@ -182,9 +233,24 @@ function fireCue(cue, index, depth) {
       settleAfter(cue, index, depth);
       return;
     }
+    // Crossfade: any playing cue that asked to fade into the next
+    // song fades out now, and this cue fades in over the same time
+    // (or its own longer fade-in, if it has one).
+    var crossfadeSec = 0;
+    if (soundSrc(sound)) {
+      Array.from(instances.values()).forEach(function (inst) {
+        if (inst.key === "cue:" + cue.id ||
+            inst.key.indexOf("cue:") !== 0 || inst.el.paused ||
+            !(inst.crossfadeSec > 0)) return;
+        crossfadeSec = Math.max(crossfadeSec, inst.crossfadeSec);
+        clearCrossfadeTimer(inst);
+        fadeInstance(inst.key, 0, inst.crossfadeSec);
+      });
+    }
     playInstance("cue:" + cue.id, cue.id, sound, cue.title,
       cue.volume != null ? cue.volume : sound.volume, cue.loop,
-      { fadeInSec: cue.fadeInSec, fadeOutSec: cue.fadeOutSec,
+      { fadeInSec: Math.max(cue.fadeInSec || 0, crossfadeSec),
+        fadeOutSec: cue.fadeOutSec, crossfadeSec: cue.crossfadeSec || 0,
         durationSec: sound.durationSec });
     settleAfter(cue, index, depth);
   } else if (cue.kind === "wait") {
@@ -210,10 +276,12 @@ function fireCue(cue, index, depth) {
       if (inst.el.paused) {
         inst.el.play().catch(function () {});
         scheduleFadeOut(inst);
+        scheduleCrossfadeForInstance(inst);
       } else {
         inst.el.pause();
         if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
         inst.fadeOutTimer = null;
+        clearCrossfadeTimer(inst);
       }
     } else {
       showStatus("Pause cue " + cue.number + ": its target is not playing.");
@@ -433,7 +501,8 @@ function captureUndoGo(cue) {
           key: inst.key, cueId: inst.cueId, soundId: inst.soundId,
           title: inst.title, level: inst.level, loop: inst.el.loop,
           currentTime: inst.el.currentTime, duration: inst.el.duration,
-          paused: inst.el.paused,
+          paused: inst.el.paused, fadeOutSec: inst.fadeOutSec || 0,
+          crossfadeSec: inst.crossfadeSec || 0,
         };
       }),
     timecode: Object.assign({}, timecode),
@@ -475,11 +544,18 @@ function undoLastGo() {
     if (saved.loop && isFinite(saved.duration) && saved.duration > 0) {
       startAt %= saved.duration;
     }
-    playInstance(saved.key, saved.cueId, sound, saved.title, saved.level, saved.loop);
+    playInstance(saved.key, saved.cueId, sound, saved.title, saved.level,
+      saved.loop, { fadeOutSec: saved.fadeOutSec || 0,
+        crossfadeSec: saved.crossfadeSec || 0,
+        durationSec: isFinite(saved.duration) ? saved.duration : null });
     var restored = instances.get(saved.key);
     if (restored) {
       try { restored.el.currentTime = startAt; } catch (e) {}
       if (saved.paused) restored.el.pause();
+      else {
+        scheduleFadeOut(restored);
+        scheduleCrossfadeForInstance(restored);
+      }
     }
   });
   undoGo = null;
@@ -501,6 +577,7 @@ function jumpStandby(id) {
   pendingFollow = [];
   cueCountdown = null;
   undoGo = null;
+  instances.forEach(clearCrossfadeTimer);
   setStandby(id);
   render();
 }
@@ -511,6 +588,7 @@ function clearShowRuntime() {
   pendingFollow = [];
   cueCountdown = null;
   undoGo = null;
+  instances.forEach(clearCrossfadeTimer);
   finished = false;
   timecode = { running: false, startedAt: null, accumulatedMs: 0 };
 }

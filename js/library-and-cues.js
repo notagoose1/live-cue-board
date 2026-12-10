@@ -122,7 +122,7 @@ function addCue(kind, sound) {
     loop: false, followMode: kind === "wait" ? "continue" : "manual",
     followWaitSec: 3, fadeSec: d.fadeSec || 2, fadeToVolume: d.fadeToVolume || 0,
     countdownEnabled: false, countdownSec: 10, countdownAutoRun: false,
-    fadeInSec: 0, fadeOutSec: 0,
+    fadeInSec: 0, fadeOutSec: 0, crossfadeSec: 0,
   };
   state.cues.push(cue);
   selectedCueId = cue.id;
@@ -341,6 +341,7 @@ function importBundle(bundle, projectFile) {
         countdownAutoRun: !!bc.countdownAutoRun,
         fadeInSec: typeof bc.fadeInSec === "number" ? bc.fadeInSec : 0,
         fadeOutSec: typeof bc.fadeOutSec === "number" ? bc.fadeOutSec : 0,
+        crossfadeSec: typeof bc.crossfadeSec === "number" ? bc.crossfadeSec : 0,
         _targetIndex: bc.targetIndex,
       };
     });

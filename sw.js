@@ -8,7 +8,7 @@
 // - Project sound files (sounds/*): cache-first once fetched, so a sound
 //   that has loaded once keeps playing with no network.
 // Bump CACHE_VERSION when you change the app code files.
-var CACHE_VERSION = "live-cue-board-v6";
+var CACHE_VERSION = "live-cue-board-v7";
 var SHELL = [
   "./",
   "index.html",

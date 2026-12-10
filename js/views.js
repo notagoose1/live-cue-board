@@ -1,5 +1,11 @@
 // Live Cue Board — rendering the show, soundboard, setup, settings, dialogs.
 // ---------- rendering ----------
+var APP_VERSION = "v1.0.1";
+var CHANGELOG = [
+  { version: "v1.0.1", notes: [
+    "updated fade options to fade into the next song",
+  ] },
+];
 function kindGlyph(kind) {
   return { sound: "\u266b", wait: "\u25f7", manual: "\u270b",
     fade: "\u2198", stop: "\u25a0", pause: "\u275a\u275a" }[kind] || "";
@@ -197,7 +203,8 @@ var HELP_STEPS = [
   ], view: "setup", setupTab: "cues" },
   { title: "Fade editor", points: [
     "Sound cues can fade in when GO fires them, and fade out so the fade lands at the end of the sound.",
-    "Set fade in / fade out seconds in the cue inspector. Set 0 for no fade.",
+    "Crossfade to next cue fades this song out while the next sound cue fades in. With “when this finishes”, the next song starts early so the two overlap.",
+    "Set fade in / fade out / crossfade seconds in the cue inspector. Set 0 for no fade. The “Crossfade to next song” recipe sets it up for you.",
     "A separate Fade cue turns an earlier playing cue up or down over its fade time.",
   ], view: "setup", setupTab: "cues" },
   { title: "Automation without code", points: [
@@ -232,7 +239,7 @@ var HELP_STEPS = [
     "Settings has theme, layout, font/app size, default view, levels, shortcuts, and lock choices.",
     "With the app folder connected, settings, shows, cues, notes, and the log save to settings/app-state.js and audio saves in sounds/. Copy the whole folder to back up or move devices.",
     "Export a show file before big changes. Import loads a .cueboard.json show file, including notes, countdowns, fades, and the log; missing audio files may need re-linking.",
-    "Settings can also download the whole app as live-cue-board.zip — the same files, for a computer with no install.",
+    "Settings can also download the whole app as live-cue-board.zip — the same files, for a computer with no install. The changelog and current version are at the bottom of Settings.",
   ], view: "settings" },
 ];
 
@@ -310,6 +317,9 @@ function renderCueRow(cue, index, context) {
     html += " · level " + Math.round(level * 100) + "%" + (cue.loop ? " · loops" : "");
     if (cue.fadeInSec > 0) html += " · fade in " + fmtSec(cue.fadeInSec);
     if (cue.fadeOutSec > 0) html += " · fade out " + fmtSec(cue.fadeOutSec);
+    if (cue.crossfadeSec > 0) {
+      html += " · crossfade to next " + fmtSec(cue.crossfadeSec);
+    }
   }
   if (cue.countdownEnabled) {
     html += " · countdown " + fmtSec(cue.countdownSec) +
@@ -882,13 +892,20 @@ function renderCueInspector(cue) {
     (f.kind === "sound" && (f.fadeInSec > 0 || f.fadeOutSec > 0)
       ? " Fade in " + fmtSec(f.fadeInSec) +
         ", fade out " + fmtSec(f.fadeOutSec) + "." : "") +
+    (f.kind === "sound" && f.crossfadeSec > 0
+      ? " Crossfades into the next song over " +
+        fmtSec(f.crossfadeSec) + "." : "") +
     (f.countdownEnabled
       ? " Countdown " + fmtSec(f.countdownSec) +
         (f.countdownAutoRun ? ", then auto-runs" : ", then waits for GO") + "."
       : "") +
     " " + (f.followMode === "manual" ? "Next cue waits for GO."
       : f.followMode === "continue" ? "Next cue fires right away."
-      : f.followMode === "follow" ? "Next cue fires when this finishes."
+      : f.followMode === "follow"
+        ? (f.kind === "sound" && f.crossfadeSec > 0 && !f.loop
+          ? "Next song starts " + fmtSec(f.crossfadeSec) +
+            " before this finishes, so they crossfade."
+          : "Next cue fires when this finishes.")
       : "Next cue fires after " + fmtSec(f.followWaitSec) + ".");
 
   var html = '<div class="card" style="margin-top:1rem" aria-label="Set up cue ' +
@@ -948,15 +965,23 @@ function renderCueInspector(cue) {
     // Fade editor
     html += '<div class="fade-editor"><p style="font-weight:900;margin:0">Fade editor</p>' +
       '<p class="small dim" style="margin:0.25rem 0 0">Fade in when GO fires it. ' +
-      "Fade out lands at the end of the sound. Set 0 for no fade.</p>" +
+      "Fade out lands at the end of the sound. Crossfade to next cue fades " +
+      "this song out while the next sound cue fades in — with “when this " +
+      "finishes” below, the next song starts early so they overlap. " +
+      "Set 0 for no fade.</p>" +
       '<div class="fade-visual" aria-hidden="true">' +
       '<span class="fade-in-shape" style="width:' +
       Math.min(45, f.fadeInSec * 4) + '%"></span>' +
       '<span class="fade-mid"></span>' +
       '<span class="fade-out-shape" style="width:' +
-      Math.min(45, f.fadeOutSec * 4) + '%"></span>' +
+      Math.min(45, Math.max(f.fadeOutSec, f.crossfadeSec || 0) * 4) + '%"></span>' +
       '<span class="fade-tag" style="left:0.5rem">IN ' + fmtSec(f.fadeInSec) + "</span>" +
-      '<span class="fade-tag" style="right:0.5rem">OUT ' + fmtSec(f.fadeOutSec) + "</span></div>" +
+      '<span class="fade-tag" style="right:0.5rem">OUT ' + fmtSec(f.fadeOutSec) + "</span>" +
+      (f.crossfadeSec > 0
+        ? '<span class="fade-tag" style="right:0.5rem;top:auto;bottom:0.3rem">' +
+          "CROSSFADE " + fmtSec(f.crossfadeSec) + "</span>"
+        : "") +
+      "</div>" +
       '<div class="row" style="align-items:flex-start">' +
       '<label class="field grow" style="margin:0">Fade in (seconds)' +
       '<input type="text" inputmode="decimal" id="cue-fade-in" aria-label="Fade in seconds" value="' +
@@ -969,7 +994,21 @@ function renderCueInspector(cue) {
       f.fadeOutSec + '">' +
       '<input type="range" min="0" max="10" step="0.1" value="' +
       Math.min(10, f.fadeOutSec) + '" data-action-input="cue-fade-out-slider" ' +
-      'aria-label="Fade out slider" style="width:100%"></label></div></div>';
+      'aria-label="Fade out slider" style="width:100%"></label></div>' +
+      '<label class="field">Crossfade to next cue (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-crossfade" ' +
+      'aria-label="Crossfade to next cue in seconds" value="' +
+      (f.crossfadeSec || 0) + '">' +
+      '<input type="range" min="0" max="10" step="0.1" value="' +
+      Math.min(10, f.crossfadeSec || 0) +
+      '" data-action-input="cue-crossfade-slider" ' +
+      'aria-label="Crossfade to next cue slider" style="width:100%"></label>' +
+      (f.loop && f.crossfadeSec > 0
+        ? '<p class="small dim" style="margin:0">Looping cue: crossfade ' +
+          "happens when you fire the next sound cue. It will not start " +
+          "the next cue by itself, because a loop never finishes.</p>"
+        : "") +
+      "</div>";
   }
   if (f.kind === "wait") {
     html += '<label class="field">Pause length (seconds)' +
@@ -1015,6 +1054,7 @@ function renderCueInspector(cue) {
     '<div class="row" style="margin-top:0.5rem">' +
     '<button type="button" class="pill" data-action="cue-preset" data-id="manual">Manual only</button>' +
     '<button type="button" class="pill" data-action="cue-preset" data-id="follow">Next when this ends</button>' +
+    '<button type="button" class="pill" data-action="cue-preset" data-id="crossfade">Crossfade to next song</button>' +
     '<button type="button" class="pill" data-action="cue-preset" data-id="continue">Next right away</button>' +
     '<button type="button" class="pill" data-action="cue-preset" data-id="countdown">Countdown, then auto-run</button></div>';
   html += '<label class="field">After this cue, the next cue…' +
@@ -1213,6 +1253,15 @@ function renderSettings() {
     "<span class=\"mono\">settings/app-state.js</span>; audio lives in " +
     "<span class=\"mono\">sounds/</span>.</p>" +
     '<button type="button" class="pill accent" data-action="download-zip">⬇ Download live-cue-board.zip</button></div>';
+  html += '<div class="card"><h2>Changelog</h2>' +
+    '<p class="mono small dim">Live Cue Board ' + esc(APP_VERSION) + "</p>" +
+    CHANGELOG.map(function (entry) {
+      return '<h3 class="mono" style="margin:0.75rem 0 0.25rem">' +
+        esc(entry.version) + '</h3><ul class="small" style="margin:0">' +
+        entry.notes.map(function (note) {
+          return "<li>" + esc(note) + "</li>";
+        }).join("") + "</ul>";
+    }).join("") + "</div>";
   return html + "</div>";
 }
 
