@@ -1,28 +1,51 @@
 // Live Cue Board — sound library, cue editing, show export/import.
 // ---------- adding sounds ----------
 function addLocalFiles(files, pageId) {
+  if (folderBlocked()) {
+    return Promise.resolve([
+      "Choose the app folder first, so audio is copied into sounds/ " +
+      "on disk instead of browser storage.",
+    ]);
+  }
   var errors = [], done = 0, chain = Promise.resolve();
   files.forEach(function (file, i) {
     chain = chain.then(function () {
       busy = files.length > 1
-        ? "Saving " + (i + 1) + " of " + files.length + " on this device: " + file.name + " (" + fmtFileSize(file.size) + ")"
-        : "Saving " + file.name + " (" + fmtFileSize(file.size) + ") on this device…";
+        ? "Saving " + (i + 1) + " of " + files.length + " into sounds/: " + file.name + " (" + fmtFileSize(file.size) + ")"
+        : "Saving " + file.name + " (" + fmtFileSize(file.size) + ") into sounds/…";
       render();
       var mimeType = mimeForFile(file);
       if (!isAudioMime(mimeType)) {
         errors.push(file.name + " does not look like an audio file. MP4/MOV files work too \u2014 only their audio track plays.");
         return;
       }
-      var localKey = uid("local");
       return probeDuration(file).then(function (durationSec) {
+        if (folderReady()) {
+          return window.LCBStorage.writeAudioFile(file, file.name)
+            .then(function (fileName) {
+              state.sounds.push({
+                id: uid("sound"), title: titleFromFileName(file.name),
+                sourceType: "file", sourceUrl: null, localKey: null,
+                projectFile: fileName, filePath: fileName,
+                fileSize: file.size, mimeType: mimeType,
+                fileName: fileName, durationSec: durationSec,
+                volume: state.settings.defaultSoundVolume,
+                pageId: pageId || null, hotkey: null,
+              });
+              done++;
+            });
+        }
+        // Browser-storage fallback for browsers with no folder picker.
+        var localKey = uid("local");
         return window.LCBStorage.putLocalSound(localKey, file, mimeType, 0)
           .then(function () {
             localUrls.set(localKey, URL.createObjectURL(file));
             state.sounds.push({
               id: uid("sound"), title: titleFromFileName(file.name),
               sourceType: "local", sourceUrl: null, localKey: localKey,
-              projectFile: null, fileSize: file.size, mimeType: mimeType,
-              fileName: file.name, durationSec: durationSec,
+              projectFile: null, filePath: null, fileSize: file.size,
+              mimeType: mimeType, fileName: file.name,
+              durationSec: durationSec,
               volume: state.settings.defaultSoundVolume,
               pageId: pageId || null, hotkey: null,
             });
@@ -37,8 +60,11 @@ function addLocalFiles(files, pageId) {
     busy = null;
     save();
     refreshStorage();
-    if (done) showStatus("Added " + done + " sound" + (done === 1 ? "" : "s") + " on this device. No upload, no size cap.");
-    else render();
+    if (done) {
+      showStatus(folderReady()
+        ? "Added " + done + " sound" + (done === 1 ? "" : "s") + " into the sounds folder. No upload, no size cap."
+        : "Added " + done + " sound" + (done === 1 ? "" : "s") + " in browser storage. Connect the app folder in Chrome to move them into sounds/.");
+    } else render();
     return errors;
   });
 }
@@ -136,7 +162,8 @@ function exportShow() {
         pageName: (state.pages.find(function (p) { return p.id === sound.pageId; }) || {}).name || null,
         hotkey: sound.hotkey, sourceType: sound.sourceType,
         sourceUrl: sound.sourceUrl, localKey: sound.localKey,
-        projectFile: sound.projectFile, fileSize: sound.fileSize,
+        projectFile: sound.projectFile, filePath: sound.filePath || null,
+        fileSize: sound.fileSize,
         dataBase64: "",
       };
     }),
@@ -183,7 +210,10 @@ function importBundle(bundle, projectFile) {
       var existing = state.sounds.find(function (x) {
         return (bs.localKey && x.localKey === bs.localKey) ||
           (bs.sourceUrl && x.sourceUrl === bs.sourceUrl) ||
-          (bs.projectFile && x.projectFile === bs.projectFile) ||
+          (bs.projectFile && (x.projectFile === bs.projectFile ||
+            x.filePath === bs.projectFile)) ||
+          (bs.filePath && (x.filePath === bs.filePath ||
+            x.projectFile === bs.filePath)) ||
           (x.title === bs.title && x.fileName === bs.fileName && x.durationSec === bs.durationSec);
       });
       if (existing) { soundIdByKey[bs.key] = existing.id; return; }
@@ -191,24 +221,37 @@ function importBundle(bundle, projectFile) {
         id: uid("sound"), title: bs.title,
         sourceType: bs.sourceType || "local",
         sourceUrl: bs.sourceUrl || null, localKey: bs.localKey || null,
-        projectFile: bs.projectFile || null, fileSize: bs.fileSize || null,
+        projectFile: bs.projectFile || bs.filePath || null,
+        filePath: bs.filePath || bs.projectFile || null,
+        fileSize: bs.fileSize || null,
         mimeType: bs.mimeType || "audio/mpeg", fileName: bs.fileName,
         durationSec: bs.durationSec != null ? bs.durationSec : null,
         volume: typeof bs.volume === "number" ? bs.volume : 1,
         pageId: pageIdByName(bs.pageName), hotkey: bs.hotkey || null,
       };
       if (bs.dataBase64) {
-        // Embedded sound from an older export: store it on this device.
+        // Embedded sound from an older export: copy it into sounds/
+        // when the folder is connected, else browser storage for now.
         var binary = atob(bs.dataBase64);
         var bytes = new Uint8Array(binary.length);
         for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         var blob = new Blob([bytes], { type: sound.mimeType });
-        sound.sourceType = "local";
-        sound.localKey = uid("local");
         sound.fileSize = blob.size;
-        localUrls.set(sound.localKey, URL.createObjectURL(blob));
         state.sounds.push(sound);
         soundIdByKey[bs.key] = sound.id;
+        if (folderReady()) {
+          return window.LCBStorage.writeAudioFile(blob, sound.fileName)
+            .then(function (fileName) {
+              sound.sourceType = "file";
+              sound.localKey = null;
+              sound.projectFile = fileName;
+              sound.filePath = fileName;
+              sound.fileName = fileName;
+            });
+        }
+        sound.sourceType = "local";
+        sound.localKey = uid("local");
+        localUrls.set(sound.localKey, URL.createObjectURL(blob));
         return window.LCBStorage.putLocalSound(
           sound.localKey,
           new File([blob], sound.fileName, { type: sound.mimeType }),
@@ -224,9 +267,26 @@ function importBundle(bundle, projectFile) {
       }
       state.sounds.push(sound);
       soundIdByKey[bs.key] = sound.id;
+      if (sound.sourceType === "file" || sound.sourceType === "project") {
+        if (folderReady()) {
+          return window.LCBStorage.audioFileExists(soundFilePath(sound))
+            .then(function (exists) { if (!exists) missing++; });
+        }
+        return;
+      }
       if (sound.sourceType === "local" && sound.localKey) {
         return window.LCBStorage.getLocalSound(sound.localKey).then(function (blob) {
-          if (!blob) missing++;
+          if (blob) return;
+          // The file may already sit in sounds/ under its file name.
+          if (!folderReady()) { missing++; return; }
+          return window.LCBStorage.audioFileExists(sound.fileName)
+            .then(function (exists) {
+              if (!exists) { missing++; return; }
+              sound.sourceType = "file";
+              sound.localKey = null;
+              sound.projectFile = sound.fileName;
+              sound.filePath = sound.fileName;
+            });
         });
       }
     });
@@ -287,7 +347,7 @@ function importShowFile(file) {
     view = "setup"; setupTab = "cues";
     showStatus("Imported show — cues ready in Setup." +
       (result.missingLocal
-        ? " " + result.missingLocal + " local sound(s) need re-linking on this device."
+        ? " " + result.missingLocal + " sound file(s) are missing — re-link them in Setup so they copy into sounds/."
         : ""));
   }).catch(function (err) {
     busy = null;

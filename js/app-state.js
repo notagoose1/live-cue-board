@@ -7,7 +7,8 @@
 //   settings/settings.js  name, defaults, volumes, shortcuts
 //   theme/theme.css       colors
 //   css/app.css           layout
-//   sounds/               project sound files + index.json
+//   sounds/               audio files + index.json (app writes here)
+//   settings/app-state.js saved settings/shows/cues (app writes here)
 //   cue-lists/            project shows (.cueboard.json)
 //   js/app-state.js       state + helpers (this file)
 //   js/playback.js        GO / cue playback engine
@@ -15,7 +16,7 @@
 //   js/project-files.js   live re-reading of the files above
 //   js/views.js           rendering
 //   js/controls.js        input wiring + startup
-//   js/device-storage.js  IndexedDB device storage
+//   js/device-storage.js  app-folder file storage (+ browser fallback)
 //   js/file-helpers.js    audio file types (MP4/MOV/WebM = audio only)
 // ============================================================
 "use strict";
@@ -109,21 +110,56 @@ function configSettings() {
   };
 }
 
-var saved = window.LCBStorage.loadState();
-var state = saved && saved.shows ? saved : {
-  shows: [{ id: uid("show"), name: "My show" }],
-  pages: [],
-  sounds: [],
-  cues: [],
-  selectedShowId: null,
-  settings: configSettings(),
-  locked: false,
-  standbyByShow: {},
-};
-state.selectedShowId = state.selectedShowId || (state.shows[0] && state.shows[0].id);
-if (!state.settings) state.settings = configSettings();
+function normalizeState(candidate) {
+  if (!candidate || !Array.isArray(candidate.shows)) return null;
+  var normalized = candidate;
+  if (!Array.isArray(normalized.pages)) normalized.pages = [];
+  if (!Array.isArray(normalized.sounds)) normalized.sounds = [];
+  if (!Array.isArray(normalized.cues)) normalized.cues = [];
+  if (!normalized.standbyByShow || typeof normalized.standbyByShow !== "object") {
+    normalized.standbyByShow = {};
+  }
+  normalized.settings = Object.assign(
+    {}, configSettings(), normalized.settings || {});
+  normalized.selectedShowId = normalized.selectedShowId ||
+    (normalized.shows[0] && normalized.shows[0].id) || null;
+  return normalized;
+}
+function defaultState() {
+  return {
+    shows: [{ id: uid("show"), name: "My show" }],
+    pages: [],
+    sounds: [],
+    cues: [],
+    selectedShowId: null,
+    settings: configSettings(),
+    locked: false,
+    standbyByShow: {},
+  };
+}
 
-function save() { window.LCBStorage.saveState(state); }
+// The folder file (settings/app-state.js, loaded as a script so file://
+// works) is the real store. The browser mirror only wins when it is
+// newer — e.g. edits made after folder access lapsed — and those edits
+// are written back to the folder on reconnect.
+var fileStateRecord = window.LIVE_CUE_BOARD_SAVED_STATE || null;
+var mirrorStateRecord = window.LCBStorage.loadStateRecord();
+var initialStateRecord = null;
+if (fileStateRecord && mirrorStateRecord) {
+  initialStateRecord =
+    (mirrorStateRecord.savedAt || 0) > (fileStateRecord.savedAt || 0)
+      ? mirrorStateRecord : fileStateRecord;
+} else {
+  initialStateRecord = fileStateRecord || mirrorStateRecord;
+}
+var stateSavedAt = initialStateRecord ? (initialStateRecord.savedAt || 0) : 0;
+var state = normalizeState(initialStateRecord && initialStateRecord.state) ||
+  normalizeState(defaultState());
+
+function save() {
+  stateSavedAt = Date.now();
+  window.LCBStorage.saveState(state, stateSavedAt);
+}
 function show() {
   return state.shows.find(function (s) { return s.id === state.selectedShowId; }) ||
     state.shows[0] || null;
@@ -169,6 +205,29 @@ var timecode = { running: false, startedAt: null, accumulatedMs: 0 };
 var projectHashes = {};
 var capturingHotkeyFor = null;
 var confirmAction = null; // string key awaiting second tap
+var folderStatus = window.LCBStorage.folderStatus();
+var folderSyncing = false;
+var folderSyncError = null;
+window.LCBStorage.onFolderStatus(function (status) {
+  var before = folderStatus;
+  folderStatus = status;
+  // Re-render on connection changes only: pendingSave flips on every
+  // save, and re-rendering mid-slider-drag would replace the slider.
+  var changed = !before ||
+    before.connected !== status.connected ||
+    before.permission !== status.permission ||
+    before.name !== status.name ||
+    before.error !== status.error;
+  if (changed && typeof render === "function") render();
+});
+function folderReady() {
+  return folderStatus.connected && !folderSyncing && !folderSyncError;
+}
+function folderBlocked() {
+  // In a browser with a folder picker, new audio waits for the folder
+  // so it lands in sounds/ on disk, not in browser storage.
+  return folderStatus.supported && !folderReady();
+}
 
 function standbyId() {
   var s = show();
@@ -194,9 +253,11 @@ function showStatus(text) {
   render();
 }
 function sourceLabel(sound) {
-  // "github" is legacy only: adding sounds is file-only now, but a
-  // sound linked before that change still streams from its URL.
-  return sound.sourceType === "local" ? "on this device"
+  // "github" and "local" are legacy only: added sounds are copied into
+  // the app folder's sounds/ directory. A legacy local sound migrates
+  // there when the folder connects; a legacy GitHub link still streams.
+  return sound.sourceType === "file" ? "in sounds folder"
+    : sound.sourceType === "local" ? "browser storage — connect folder to move it"
     : sound.sourceType === "github" ? "GitHub"
     : sound.sourceType === "project" ? "project file" : "uploaded";
 }
@@ -214,7 +275,7 @@ function offlineCounts() {
   state.sounds.forEach(function (s) {
     if (s.sourceType === "github") { github++; return; }
     total++;
-    if (s.sourceType === "project") ready++;
+    if (s.sourceType === "project" || s.sourceType === "file") ready++;
     else if (s.sourceType === "local" && !missingLocal.has(s.id)) ready++;
   });
   return { ready: ready, total: total, github: github };
@@ -236,10 +297,128 @@ function resolveLocalSounds() {
     });
   });
 }
+function soundFilePath(sound) {
+  return sound.filePath || sound.projectFile || sound.fileName || null;
+}
 function soundSrc(sound) {
   if (sound.sourceType === "local") return localUrls.get(sound.localKey) || null;
-  if (sound.sourceType === "project") {
-    return "sounds/" + sound.projectFile.split("/").map(encodeURIComponent).join("/");
+  if (sound.sourceType === "project" || sound.sourceType === "file") {
+    var path = soundFilePath(sound);
+    return path
+      ? "sounds/" + path.split("/").map(encodeURIComponent).join("/")
+      : null;
   }
   return sound.sourceUrl || null;
+}
+
+// ---------- app-folder sync ----------
+// Connecting compares settings/app-state.js with what is in memory:
+// a newer folder file loads; otherwise current work (including sounds
+// still in browser storage) is copied into the folder and saved there.
+function applyFolderState(record) {
+  var normalized = normalizeState(record && record.state);
+  if (!normalized) return false;
+  state = normalized;
+  stateSavedAt = record.savedAt || 0;
+  window.LCBStorage.saveStateMirror(state, stateSavedAt);
+  selectedCueId = null;
+  missingLocal = new Set();
+  if (typeof clearShowRuntime === "function") clearShowRuntime();
+  resolveLocalSounds();
+  return true;
+}
+function migrateLocalSoundsToFolder() {
+  var migrated = 0;
+  var chain = Promise.resolve();
+  state.sounds.slice().forEach(function (sound) {
+    if (sound.sourceType !== "local" || !sound.localKey) return;
+    chain = chain.then(function () {
+      return window.LCBStorage.getLocalSound(sound.localKey).then(function (blob) {
+        if (!blob) return;
+        return window.LCBStorage.writeAudioFile(blob, sound.fileName)
+          .then(function (fileName) {
+            var oldKey = sound.localKey;
+            sound.sourceType = "file";
+            sound.sourceUrl = null;
+            sound.localKey = null;
+            sound.projectFile = fileName;
+            sound.filePath = fileName;
+            sound.fileName = fileName;
+            sound.fileSize = blob.size;
+            missingLocal.delete(sound.id);
+            migrated++;
+            return window.LCBStorage.deleteLocalSound(oldKey);
+          });
+      });
+    });
+  });
+  return chain.then(function () { return migrated; });
+}
+function syncFolderState() {
+  if (!folderStatus.connected || folderSyncing) return Promise.resolve(false);
+  folderSyncing = true;
+  folderSyncError = null;
+  render();
+  return window.LCBStorage.readStateFile().then(function (record) {
+    if (record && (record.savedAt || 0) > stateSavedAt) {
+      if (!applyFolderState(record)) {
+        throw new Error("settings/app-state.js could not be loaded.");
+      }
+      return window.LCBStorage.setFolderWritesEnabled(true).then(function () {
+        save(); // refresh sounds/index.json from the loaded state
+        return true;
+      });
+    }
+    return migrateLocalSoundsToFolder().then(function () {
+      return window.LCBStorage.setFolderWritesEnabled(true);
+    }).then(function () {
+      save();
+      return window.LCBStorage.flushFolderWrites();
+    }).then(function () { return true; });
+  }).catch(function (err) {
+    folderSyncError = err && err.message ? err.message : String(err);
+    window.LCBStorage.setFolderWritesEnabled(false);
+    showStatus(folderSyncError);
+    return false;
+  }).then(function (ok) {
+    folderSyncing = false;
+    render();
+    return ok;
+  });
+}
+function connectFolder(forceChoose) {
+  if (folderSyncing) return Promise.resolve(false);
+  folderSyncing = true;
+  folderSyncError = null;
+  render();
+  var attempt = folderStatus.name && !forceChoose
+    ? window.LCBStorage.reconnectFolder()
+    : window.LCBStorage.chooseFolder();
+  return attempt.then(function () {
+    folderSyncing = false;
+    return syncFolderState();
+  }).then(function (ok) {
+    if (ok) {
+      showStatus("App folder connected. Audio saves in sounds/ and " +
+        "settings save in settings/app-state.js.");
+    }
+    render();
+    return ok;
+  }).catch(function (err) {
+    folderSyncing = false;
+    if (!err || err.name !== "AbortError") {
+      folderSyncError = err && err.message ? err.message : String(err);
+      showStatus(folderSyncError);
+    }
+    render();
+    return false;
+  });
+}
+function disconnectFolder() {
+  return window.LCBStorage.disconnectFolder().then(function () {
+    folderSyncError = null;
+    showStatus("App folder disconnected. Files already in sounds/ and " +
+      "settings/ stay there; reconnect to save changes into them.");
+    render();
+  });
 }

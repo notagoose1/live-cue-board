@@ -44,7 +44,7 @@ function playInstance(key, cueId, sound, title, level, loop) {
   if (!src) {
     removeInstance(key);
     playError = sound.sourceType === "local"
-      ? "“" + title + "” is stored on another device. Re-link its file in Setup → Sounds (cogwheel) on this device."
+      ? "“" + title + "” is not in the sounds folder yet. Re-link its file in Setup → Sounds (cogwheel) to copy it in."
       : "Could not play “" + title + "” — it has no playable source.";
     render();
     return;
@@ -74,7 +74,9 @@ function playInstance(key, cueId, sound, title, level, loop) {
       removeInstance(key);
       playError = sound.sourceType === "github"
         ? "Could not stream “" + title + "” from GitHub. Check the link and internet, or add the file from this device."
-        : "Could not play “" + title + "”. The file may be damaged or in a format this browser can't play.";
+        : (sound.sourceType === "file" || sound.sourceType === "project")
+          ? "Could not play “" + title + "”. Check that sounds/" + soundFilePath(sound) + " is still in the app folder, or re-link it in Setup."
+          : "Could not play “" + title + "”. The file may be damaged or in a format this browser can't play.";
       render();
     });
   }

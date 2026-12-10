@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0b0f" />
-    <meta name="description" content="Live Cue Board — a local-first cue soundboard. Sounds stay on your device at any size; GO fires cues in order, online or offline." />
+    <meta name="description" content="Live Cue Board — a cue soundboard that stores audio in its sounds folder and settings in its settings folder. GO fires cues in order, online or offline." />
     <title>Live Cue Board</title>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
@@ -18,6 +18,8 @@
     <noscript>Live Cue Board needs JavaScript to play cues.</noscript>
     <!-- Editable starting defaults: settings/settings.js -->
     <script src="settings/settings.js"></script>
+    <!-- Saved settings/shows/cues, written by the app into this folder -->
+    <script src="settings/app-state.js"></script>
     <script src="js/device-storage.js"></script>
     <script src="js/file-helpers.js"></script>
     <script src="js/app-state.js"></script>

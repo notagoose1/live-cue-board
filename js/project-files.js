@@ -4,8 +4,9 @@
 // installed PWA — the app reads settings/settings.js, theme/theme.css,
 // sounds/index.json and cue-lists/index.json at load, on Rescan, and by a
 // light poll, so editing those files updates the app live. Opened as a
-// plain file:// page, browsers block those reads; everything stored on
-// the device still works.
+// plain file:// page, browsers block those fetches, but the saved
+// state still loads from settings/app-state.js (a script), audio plays
+// from sounds/, and a connected app folder is re-read on Rescan.
 function canReadProjectFiles() {
   return typeof fetch === "function" &&
     (location.protocol === "http:" || location.protocol === "https:");
@@ -41,6 +42,14 @@ function applyProjectSounds(index) {
   entries.forEach(function (entry) {
     if (!entry || !entry.file) return;
     seen[entry.file] = true;
+    // Sounds the app copied into sounds/ are cataloged in index.json
+    // too; they are already in the library as file sounds, so the
+    // index entry must not create a second project copy.
+    var inFolder = state.sounds.some(function (s) {
+      return s.sourceType === "file" &&
+        (s.filePath === entry.file || s.projectFile === entry.file);
+    });
+    if (inFolder) return;
     var existing = state.sounds.find(function (s) {
       return s.sourceType === "project" && s.projectFile === entry.file;
     });
@@ -63,7 +72,8 @@ function applyProjectSounds(index) {
         id: uid("sound"),
         title: entry.title || titleFromFileName(entry.file.split("/").pop()),
         sourceType: "project", sourceUrl: null, localKey: null,
-        projectFile: entry.file, fileSize: entry.fileSize || null,
+        projectFile: entry.file, filePath: entry.file,
+        fileSize: entry.fileSize || null,
         mimeType: window.LCBFiles.mimeForFileName(entry.file) || "audio/mpeg",
         fileName: entry.file.split("/").pop(), durationSec: null,
         volume: typeof entry.volume === "number" ? entry.volume : state.settings.defaultSoundVolume,
@@ -80,18 +90,44 @@ function applyProjectSounds(index) {
       });
     }
   });
-  // Project sounds removed from the index leave the library.
+  // Project sounds removed from the index leave the library, as do
+  // project duplicates of sounds already stored as folder files.
   state.sounds = state.sounds.filter(function (s) {
-    return s.sourceType !== "project" || seen[s.projectFile];
+    if (s.sourceType !== "project") return true;
+    if (!seen[s.projectFile]) return false;
+    return !state.sounds.some(function (other) {
+      return other.sourceType === "file" &&
+        (other.filePath === s.projectFile || other.projectFile === s.projectFile);
+    });
   });
   return chain;
 }
+function rescanFolderState() {
+  // A newer settings/app-state.js in the connected folder (edited or
+  // copied in from another machine) replaces what is in memory.
+  if (!folderReady()) return Promise.resolve(false);
+  return window.LCBStorage.readStateFile().then(function (record) {
+    if (record && (record.savedAt || 0) > stateSavedAt &&
+        applyFolderState(record)) {
+      save();
+      render();
+      return true;
+    }
+    return false;
+  }).catch(function () { return false; });
+}
 function rescanProjectFiles(manual) {
   if (!canReadProjectFiles()) {
-    if (manual) {
-      showStatus("Project files can be read when the app is served over http(s) or installed. Device sounds and shows still work from the file.");
-    }
-    return Promise.resolve(false);
+    return rescanFolderState().then(function (changed) {
+      if (manual) {
+        showStatus(changed
+          ? "Reloaded settings and shows from settings/app-state.js in the app folder."
+          : folderReady()
+            ? "App folder checked — settings/app-state.js is up to date. Audio plays from sounds/."
+            : "Choose the app folder (Settings → File storage) so audio and settings save into sounds/ and settings/ on disk.");
+      }
+      return changed;
+    });
   }
   var changed = false;
   return Promise.all([
@@ -100,7 +136,9 @@ function rescanProjectFiles(manual) {
     fetchText("sounds/index.json"),
     fetchText("cue-lists/index.json"),
   ]).then(function (texts) {
-    var jobs = [];
+    var jobs = [rescanFolderState().then(function (folderChanged) {
+      if (folderChanged) changed = true;
+    })];
     if (texts[0] != null && hashText(texts[0]) !== projectHashes.config) {
       var first = projectHashes.config === undefined;
       projectHashes.config = hashText(texts[0]);

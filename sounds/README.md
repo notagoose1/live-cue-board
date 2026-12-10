@@ -1,7 +1,11 @@
 # sounds/
 
-Project sound files served with the app. Drop audio files in this folder
-and list each one in `index.json`:
+Audio files for the app live in this folder.
+
+Adding sounds in the app copies each file here: connect the app
+folder first (**Choose app folder** in Chrome), then use
+**Add audio → From this device**. The app also keeps `index.json`
+updated as a catalog of the sounds in this folder:
 
 ```json
 {
@@ -11,13 +15,11 @@ and list each one in `index.json`:
 }
 ```
 
-`title`, `page`, `volume` (0..1), and `hotkey` are optional. The app reads
-this folder at load, on **⟳ Rescan files**, and by a light poll when
-served over http(s), so edits appear live. A project sound that has
-loaded once is cached and keeps playing offline.
+You can also drop audio files in this folder yourself and list each
+one in `index.json`. `title`, `page`, `volume` (0..1), and `hotkey`
+are optional. When served over http(s), the app reads this folder at
+load, on **⟳ Rescan files**, and by a light poll, so edits appear
+live. Opened as a plain file, sounds play straight from this folder.
 
-Adding sounds in the app is file-only: **Add audio → From this
-device** stores the file on that device at any size and plays it with
-no network. Those files do not need to live in this folder. This
-folder is for project sounds that ship with the app itself.
+Settings, shows, and cues save to `../settings/app-state.js`.
 MP4/MOV/WebM files play just their audio track.

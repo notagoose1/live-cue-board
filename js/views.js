@@ -43,6 +43,21 @@ function renderHeader() {
       ? " \u00b7 " + counts.ready + "/" + counts.total + " sounds" +
         (counts.github ? " \u00b7 " + counts.github + " GitHub" : "")
       : "") + "</span>";
+  // App-folder storage: audio in sounds/, settings in settings/.
+  // Chrome needs one folder pick + grant before the app can write there.
+  if (folderStatus.supported) {
+    if (folderSyncing) {
+      html += '<span class="offline-badge" role="status">◌ Connecting folder…</span>';
+    } else if (folderReady()) {
+      html += '<span class="offline-badge ready" title="Audio saves in sounds/ and settings save in settings/app-state.js">' +
+        "● Folder: " + esc(folderStatus.name || "connected") +
+        (folderStatus.pendingSave ? " · saving…" : "") + "</span>";
+    } else if (!state.locked) {
+      html += '<button type="button" class="pill standby" data-action="connect-folder" ' +
+        'title="Pick the live-cue-board folder so audio saves in sounds/ and settings save in settings/">' +
+        (folderStatus.name ? "Reconnect folder" : "Choose app folder") + "</button>";
+    }
+  }
   // Shows tab + ? help, same as the hosted app: switch, create, or
   // delete shows from anywhere, and walk through the app step by step.
   html += '<span class="shows-wrap">';
@@ -151,10 +166,10 @@ var HELP_STEPS = [
     "If the show is locked, you can still switch, but creating and deleting wait until you unlock.",
   ], action: "shows", actionLabel: "Open the Shows tab" },
   { title: "Add audio files", points: [
+    "First tap Choose app folder and pick the live-cue-board folder (the one with index.html). Chrome asks once so the app can save into it.",
     "Tap the round + button in the corner, or use the button below.",
-    "Choose or drag in files from this device. Sounds are added from files only — there is no GitHub import.",
+    "Choose or drag in files from this device. Each file is copied into the sounds folder on disk.",
     "MP4/MOV files work too — only their audio track plays, with no video shown.",
-    "Files stay on this device, can be large, and play offline.",
   ], view: "setup", setupTab: "sounds", action: "add-sounds", actionLabel: "Add audio files" },
   { title: "Library and pages", points: [
     "Setup → Sounds & pages lists every sound. Tap play to preview it.",
@@ -167,7 +182,7 @@ var HELP_STEPS = [
     "Master volume in the top corner controls everything. Stop all cuts all audio.",
   ], view: "board" },
   { title: "Build the cue list", points: [
-    "Setup → Cue list is the show order. Cues run top to bottom, QLab-style, with plain labels.",
+    "Setup → Cue list is the show order. Cues run top to bottom, with plain labels.",
     "Add a cue with the + Sound / + Wait / + Fade buttons, or use + Cue next to a sound in the library.",
     "Tap any cue to set it up. Arrows move it; Renumber cleans up numbers.",
   ], view: "setup", setupTab: "cues" },
@@ -203,8 +218,8 @@ var HELP_STEPS = [
   ], view: "show" },
   { title: "Settings, backup, and files", points: [
     "Settings has theme, layout, font/app size, default view, levels, shortcuts, and lock choices.",
-    "Work saves on this device. Export a show file before big changes or when moving devices.",
-    "Import loads a .cueboard.json show file. Device files may need re-linking on a new device.",
+    "With the app folder connected, settings, shows, and cues save to settings/app-state.js and audio saves in sounds/. Copy the whole folder to back up or move devices.",
+    "Export a show file before big changes. Import loads a .cueboard.json show file; missing audio files may need re-linking.",
   ], view: "settings" },
 ];
 
@@ -275,7 +290,7 @@ function renderCueRow(cue, index, context) {
     " · " + esc(cueTargetLabel(cue));
   if (cue.kind === "sound" && sound) html += " · " + esc(soundMeta(sound));
   if (cue.kind === "sound" && sound && missingLocal.has(sound.id)) {
-    html += " · not on this device — re-link in Setup";
+    html += " · file missing — re-link in Setup";
   }
   if (cue.kind === "sound") {
     var level = cue.volume != null ? cue.volume : sound ? sound.volume : 1;
@@ -479,7 +494,7 @@ function renderBoard() {
   if (!boardSounds.length) {
     html += '<div class="empty"><b>No sounds here yet</b><p>' +
       (state.sounds.length === 0
-        ? "Add sounds with the + button — files stay on this device, any size."
+        ? "Add sounds with the + button — files copy into the sounds folder, any size."
         : "Nothing on this page. Move sounds onto pages in Setup → Sounds.") + "</p></div>";
     return html;
   }
@@ -497,7 +512,7 @@ function renderBoard() {
       " · level " + Math.round(sound.volume * 100) + "%" +
       (playing ? " · PLAYING" : "") + "</span>";
     if (missingLocal.has(sound.id)) {
-      html += '<span class="missing">Not on this device — re-link in its cogwheel options</span>';
+      html += '<span class="missing">File missing — re-link in its cogwheel options</span>';
     }
     if (playing) html += '<span class="progress"><span data-progress="' + esc(key) + '" style="width:0%"></span></span>';
     html += "</button>";
@@ -552,7 +567,7 @@ function renderSetup() {
     html += '<div class="grid2"><div><h2>Sound library <span class="mono small dim">(' +
       state.sounds.length + ")</span></h2>";
     if (!state.sounds.length) {
-      html += '<div class="empty"><b>No sounds yet</b><p>Use the + button. Files stay on this device at any size — no upload cap.</p></div>';
+      html += '<div class="empty"><b>No sounds yet</b><p>Use the + button. Files copy into the sounds folder at any size — no upload cap.</p></div>';
     } else {
       html += '<ul class="plain">';
       state.sounds.forEach(function (sound, index) {
@@ -682,6 +697,10 @@ function renderSettings() {
   var counts = offlineCounts();
   var localSounds = state.sounds.filter(function (x) { return x.sourceType === "local"; });
   var localBytes = localSounds.reduce(function (sum, x) { return sum + (x.fileSize || 0); }, 0);
+  var folderSounds = state.sounds.filter(function (x) {
+    return x.sourceType === "file" || x.sourceType === "project";
+  });
+  var folderBytes = folderSounds.reduce(function (sum, x) { return sum + (x.fileSize || 0); }, 0);
   function slider(label, action, value, min, max) {
     return '<label class="field">' + label + ' <span class="mono" data-slider-label="' + action + '">' +
       Math.round(value * 100) + '%</span><input type="range" min="' + min + '" max="' + max +
@@ -693,8 +712,48 @@ function renderSettings() {
       action + '"' + (checked ? " checked" : "") + "> " + label + "</label>";
   }
   var html = '<div style="max-width:48rem;margin:0 auto">';
-  html += '<p class="small dim">Settings are remembered on this device. Starting defaults live in ' +
-    "<span class=\"mono\">settings/settings.js</span>; colors in <span class=\"mono\">theme/theme.css</span>.</p>";
+  html += '<p class="small dim">Audio and settings save as real files in this app folder. ' +
+    "Starting defaults live in <span class=\"mono\">settings/settings.js</span>; colors in " +
+    "<span class=\"mono\">theme/theme.css</span>.</p>";
+
+  html += '<div class="card"><h2>File storage</h2>';
+  if (!folderStatus.supported) {
+    html += '<p class="small dim">This browser cannot write to a folder, so audio and ' +
+      "settings are kept in browser storage here. Open this app in Chrome and choose " +
+      "the app folder to store them as files: audio in <span class=\"mono\">sounds/</span>, " +
+      "settings in <span class=\"mono\">settings/app-state.js</span>.</p>";
+  } else if (folderSyncing) {
+    html += '<p class="mono small dim" role="status">◌ Connecting app folder…</p>';
+  } else if (folderReady()) {
+    html += '<p class="mono small dim">● Saving to folder: ' +
+      esc(folderStatus.name || "app folder") +
+      (folderStatus.pendingSave ? " · saving…" : " · saved") + "</p>" +
+      '<p class="small dim">Audio files: <span class="mono">sounds/</span> · ' +
+      "Settings, shows, and cues: <span class=\"mono\">settings/app-state.js</span> " +
+      "(plus <span class=\"mono\">settings/app-state.json</span>). Copy the whole " +
+      "folder to back up or move to another computer.</p>" +
+      '<div class="row"><button type="button" class="pill" data-action="choose-folder">Choose different folder</button>' +
+      '<button type="button" class="pill" data-action="disconnect-folder">Disconnect folder</button></div>';
+  } else {
+    html += '<p class="small dim">Choose the <b>live-cue-board</b> folder (the one with ' +
+      "<span class=\"mono\">index.html</span> in it) so the app can save audio into " +
+      "<span class=\"mono\">sounds/</span> and settings into " +
+      "<span class=\"mono\">settings/app-state.js</span> on disk. Chrome asks for " +
+      "access once; until then, changes are only mirrored in browser storage" +
+      (localSounds.length
+        ? ", and " + localSounds.length + " sound(s) in browser storage will be copied into sounds/ when you connect"
+        : "") + ".</p>" +
+      '<div class="row"><button type="button" class="pill accent" data-action="connect-folder">' +
+      (folderStatus.name ? "Reconnect app folder" : "Choose app folder") + "</button>" +
+      (folderStatus.name
+        ? '<button type="button" class="pill" data-action="choose-folder">Choose different folder</button>'
+        : "") + "</div>";
+  }
+  if (folderSyncError || folderStatus.error) {
+    html += '<p class="error" role="alert">' +
+      esc(folderSyncError || folderStatus.error) + "</p>";
+  }
+  html += "</div>";
 
   html += '<div class="card"><h2>Appearance</h2><div class="row"><span class="small"><b>Theme</b></span>' +
     ["dark", "light"].map(function (t) {
@@ -728,12 +787,17 @@ function renderSettings() {
     '<p class="mono small dim">' + (offlineReady ? "● Offline ready" : online ? "○ Online — offline cache not ready yet" : "○ Offline") +
     (state.sounds.length ? " · " + counts.ready + "/" + counts.total + " sounds play offline" +
       (counts.github ? " · " + counts.github + " stream from GitHub" : "") : "") + "</p>" +
-    '<p class="small dim">Files you pick stay on this device and play from here at any size — ' +
-    "never uploaded, no 25 MB cap. The only limit is this device/browser's storage" +
-    (storageInfo ? ": " + fmtFileSize(storageInfo.available) + " free of " + fmtFileSize(storageInfo.quota) : "") +
-    ". Add sounds from files on this device.</p>" +
+    '<p class="small dim">Files you pick are copied into <span class="mono">sounds/</span> ' +
+    "in the app folder and play from there at any size — never uploaded, no 25 MB cap." +
+    (folderStatus.supported && !folderReady()
+      ? " Connect the app folder above before adding audio."
+      : "") + "</p>" +
+    (folderSounds.length
+      ? '<p class="mono small dim">In sounds folder: ' + folderSounds.length + " sounds · " + fmtFileSize(folderBytes) + "</p>"
+      : "") +
     (localSounds.length
-      ? '<p class="mono small dim">On this device: ' + localSounds.length + " sounds · " + fmtFileSize(localBytes) + "</p>"
+      ? '<p class="mono small dim">Still in browser storage: ' + localSounds.length + " sounds · " + fmtFileSize(localBytes) +
+        (storageInfo ? " · " + fmtFileSize(storageInfo.available) + " of browser storage free" : "") + "</p>"
       : "") +
     '<div class="row"><button type="button" class="pill" data-action="rescan">⟳ Rescan project files</button>' +
     (installPrompt ? '<button type="button" class="pill accent" data-action="install">Install app</button>' : "") +
@@ -781,12 +845,26 @@ function renderAddDialog() {
   html += '<label class="field">Put them on page<select id="add-page">' + pageOptions(defaultPage) + "</select></label>";
   html += "<h3>From this device</h3>" +
     '<p class="small dim">Audio (MP3, WAV, M4A, OGG), any size. MP4/MOV/WebM files work too — ' +
-    "only their audio track plays. Files stay on this device and play from here — no upload, " +
-    "no 25 MB cap, works offline." +
-    (storageInfo ? " " + fmtFileSize(storageInfo.available) + " of browser storage free." : "") + "</p>";
+    "only their audio track plays. " +
+    (folderReady()
+      ? "Files are copied into <span class=\"mono\">sounds/</span> in the app folder — no upload, no 25 MB cap, works offline."
+      : folderStatus.supported
+        ? "Choose the app folder first so files are copied into <span class=\"mono\">sounds/</span> on disk, not browser storage."
+        : "This browser has no folder picker, so files are kept in browser storage here. Open the app in Chrome to store them in <span class=\"mono\">sounds/</span>.") +
+    "</p>";
+  if (folderBlocked()) {
+    html += '<div class="row"><button type="button" class="pill standby" data-action="connect-folder">' +
+      (folderSyncing ? "Connecting folder…" : folderStatus.name ? "Reconnect app folder" : "Choose app folder") +
+      "</button></div>";
+    if (folderSyncError) {
+      html += '<p class="error" role="alert">' + esc(folderSyncError) + "</p>";
+    }
+  }
   html += '<div class="dropzone" id="dropzone"><p class="small dim">⬆ Drag audio files here, or</p>' +
-    '<label class="pill accent" style="display:inline-block">Choose audio files' +
-    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose audio files from this device"></label></div>';
+    '<label class="pill accent" style="display:inline-block' +
+    (folderBlocked() ? ";opacity:0.45" : "") + '">Choose audio files' +
+    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose audio files from this device"' +
+    (folderBlocked() ? " disabled" : "") + "></label></div>";
   if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
   dialogErrors.forEach(function (err) {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";
@@ -817,17 +895,25 @@ function renderOptionsDialog(sound) {
     '<p class="small dim">Pressing the key plays or stops this tile. Spacebar (GO) and Backspace (Stop) are reserved.</p>';
   html += '<label class="field">Soundboard page<select id="opt-page">' + pageOptions(sound.pageId) + "</select></label>";
   html += '<p class="small dim"><b style="color:var(--text)">Source:</b> ' + sourceLabel(sound) +
-    " · " + esc(sound.fileName) +
+    " · " + esc((sound.sourceType === "file" || sound.sourceType === "project")
+      ? "sounds/" + soundFilePath(sound) : sound.fileName) +
     (sound.fileSize != null ? " · " + fmtFileSize(sound.fileSize) : "") +
     (sound.durationSec != null ? " · " + fmtDuration(sound.durationSec) : "") + "</p>";
   if (missingLocal.has(sound.id)) {
-    html += '<p class="error" role="alert">This file is not on this device yet. Re-link it below to play it here.</p>';
+    html += '<p class="error" role="alert">This file is not in the sounds folder yet. Re-link it below to copy it in.</p>';
   }
-  html += '<div class="row"><label class="pill" style="display:inline-block">' +
-    (missingLocal.has(sound.id) ? "Re-link file on this device" : "Use file from this device") +
+  if (folderBlocked()) {
+    html += '<div class="row"><button type="button" class="pill standby" data-action="connect-folder">' +
+      (folderSyncing ? "Connecting folder…" : folderStatus.name ? "Reconnect app folder" : "Choose app folder") +
+      "</button></div>";
+  }
+  html += '<div class="row"><label class="pill" style="display:inline-block' +
+    (folderBlocked() ? ";opacity:0.45" : "") + '">' +
+    (missingLocal.has(sound.id) ? "Re-link file into sounds folder" : "Use file from this device") +
     '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" data-action-change="replace-local" data-id="' +
-    esc(sound.id) + '" style="display:none" aria-label="Choose a local file for ' + esc(sound.title) + '"></label>' +
-    '<span class="small dim">Any size — stays on this device, plays offline.</span></div>';
+    esc(sound.id) + '" style="display:none" aria-label="Choose a local file for ' + esc(sound.title) + '"' +
+    (folderBlocked() ? " disabled" : "") + "></label>" +
+    '<span class="small dim">Any size — copied into sounds/, plays offline.</span></div>';
   if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
   dialogErrors.forEach(function (err) {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";

@@ -175,6 +175,9 @@ document.addEventListener("click", function (event) {
       break;
     case "unlock-hold": break; // handled on pointerdown below
     case "rescan": rescanProjectFiles(true); break;
+    case "connect-folder": connectFolder(false); break;
+    case "choose-folder": connectFolder(true); break;
+    case "disconnect-folder": disconnectFolder(); break;
     case "install":
       if (installPrompt) {
         installPrompt.prompt();
@@ -287,10 +290,29 @@ document.addEventListener("click", function (event) {
     }
     case "delete-sound":
       twoStep("delete-sound:" + id, function () {
+        var removed = soundById(id);
         stopInstance("sound:" + id);
         state.sounds = state.sounds.filter(function (s) { return s.id !== id; });
         dialog = null; save(); render();
-        showStatus("Sound removed from the library.");
+        // Remove the audio file too, unless another sound uses it.
+        var stillUsed = removed && state.sounds.some(function (s) {
+          return soundFilePath(s) && soundFilePath(s) === soundFilePath(removed);
+        });
+        if (removed && removed.sourceType === "local" && removed.localKey) {
+          window.LCBStorage.deleteLocalSound(removed.localKey);
+        }
+        if (removed && !stillUsed &&
+            (removed.sourceType === "file" || removed.sourceType === "project")) {
+          if (folderReady()) {
+            window.LCBStorage.deleteAudioFile(soundFilePath(removed))
+              .then(function () { save(); });
+            showStatus("Sound removed from the library and sounds folder.");
+          } else {
+            showStatus("Sound removed from the library. Its file stays in sounds/ until the app folder is connected.");
+          }
+        } else {
+          showStatus("Sound removed from the library.");
+        }
       });
       break;
     case "capture-hotkey": capturingHotkeyFor = id; render(); break;
@@ -418,27 +440,63 @@ document.addEventListener("change", function (event) {
         render();
         break;
       }
-      busy = "Saving " + file.name + " (" + fmtFileSize(file.size) + ") on this device…";
+      if (folderBlocked()) {
+        dialogErrors = ["Choose the app folder first, so the file is copied into sounds/ on disk instead of browser storage."];
+        render();
+        break;
+      }
+      busy = "Saving " + file.name + " (" + fmtFileSize(file.size) + ") into sounds/…";
       render();
-      var localKey = uid("local");
+      var oldPath = soundFilePath(sound);
+      var oldLocalKey = sound.localKey;
       probeDuration(file).then(function (durationSec) {
-        return window.LCBStorage.putLocalSound(localKey, file, mimeType,
-          sound.sourceType === "local" ? (sound.fileSize || 0) : 0)
-          .then(function () {
-            localUrls.set(localKey, URL.createObjectURL(file));
+        var store = folderReady()
+          ? window.LCBStorage.writeAudioFile(file, file.name)
+              .then(function (fileName) { return { fileName: fileName }; })
+          : (function () {
+              var localKey = uid("local");
+              return window.LCBStorage.putLocalSound(localKey, file, mimeType,
+                sound.sourceType === "local" ? (sound.fileSize || 0) : 0)
+                .then(function () {
+                  localUrls.set(localKey, URL.createObjectURL(file));
+                  return { localKey: localKey };
+                });
+            })();
+        return store.then(function (stored) {
+          sound.sourceUrl = null;
+          sound.mimeType = mimeType;
+          sound.fileSize = file.size;
+          sound.durationSec = durationSec;
+          if (stored.fileName) {
+            sound.sourceType = "file";
+            sound.localKey = null;
+            sound.projectFile = stored.fileName;
+            sound.filePath = stored.fileName;
+            sound.fileName = stored.fileName;
+          } else {
             sound.sourceType = "local";
-            sound.sourceUrl = null;
             sound.projectFile = null;
-            sound.localKey = localKey;
+            sound.filePath = null;
+            sound.localKey = stored.localKey;
             sound.fileName = file.name;
-            sound.mimeType = mimeType;
-            sound.fileSize = file.size;
-            sound.durationSec = durationSec;
-            missingLocal.delete(sound.id);
-            busy = null; dialogErrors = [];
-            save(); render();
-            showStatus("“" + sound.title + "” now plays from this device (" + fmtFileSize(file.size) + ").");
+          }
+          missingLocal.delete(sound.id);
+          busy = null; dialogErrors = [];
+          save(); render();
+          showStatus(stored.fileName
+            ? "“" + sound.title + "” now plays from sounds/" + stored.fileName + " (" + fmtFileSize(file.size) + ")."
+            : "“" + sound.title + "” now plays from browser storage (" + fmtFileSize(file.size) + ").");
+          if (oldLocalKey && oldLocalKey !== sound.localKey) {
+            window.LCBStorage.deleteLocalSound(oldLocalKey);
+          }
+          var oldStillUsed = oldPath && state.sounds.some(function (s) {
+            return s.id !== sound.id && soundFilePath(s) === oldPath;
           });
+          if (folderReady() && oldPath && oldPath !== soundFilePath(sound) &&
+              !oldStillUsed) {
+            window.LCBStorage.deleteAudioFile(oldPath).then(function () { save(); });
+          }
+        });
       }).catch(function (err) {
         busy = null;
         dialogErrors = [err && err.message ? err.message : "Could not use that file."];
@@ -601,13 +659,30 @@ window.addEventListener("beforeinstallprompt", function (event) {
   render();
 });
 
+window.addEventListener("pagehide", function () {
+  window.LCBStorage.flushFolderWrites();
+});
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "hidden") {
+    window.LCBStorage.flushFolderWrites();
+  }
+});
+
 // ---------- startup ----------
 document.title = config.appName || "Live Cue Board";
 if (view === "show" && state.settings.autoLockOnShow) state.locked = true;
 resolveLocalSounds();
 refreshStorage();
 render();
-rescanProjectFiles(false);
+// Restore the remembered app folder. If Chrome still grants access,
+// sync right away: load a newer settings/app-state.js, or copy any
+// browser-stored sounds into sounds/ and save state into settings/.
+window.LCBStorage.initFolder().then(function () {
+  render();
+  if (folderStatus.connected) return syncFolderState();
+}).then(function () {
+  rescanProjectFiles(false);
+});
 // Live-update when project files change on disk / in the repo.
 setInterval(function () {
   if (document.visibilityState === "visible") rescanProjectFiles(false);

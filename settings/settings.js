@@ -3,8 +3,9 @@
 // ------------------------------------------------------------
 // This is the main file to tweak. Change a value, save, and
 // reload the app. Nothing here needs a build step.
-// Settings changed inside the app (Settings tab) are stored on
-// the device and override these starting defaults.
+// Settings changed inside the app (Settings tab) are saved to
+// settings/app-state.js in this folder (once the app folder is
+// connected) and override these starting defaults.
 // ============================================================
 window.LIVE_CUE_BOARD_CONFIG = {
   // Shown in the browser tab.
