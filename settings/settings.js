@@ -27,6 +27,9 @@ window.LIVE_CUE_BOARD_CONFIG = {
   // true: new sound cues use the sound's saved level.
   defaultCueUseSoundLevel: true,
 
+  // Preload uploaded/linked sounds into memory for offline use.
+  preloadSounds: true,
+
   // Text size and whole-app size multipliers (0.5 .. 1.5).
   fontScale: 1,
   appZoom: 1,

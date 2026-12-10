@@ -11,6 +11,7 @@ and play them during the show.
 
 Audio saves in the `sounds` folder. Settings save in
 `settings/app-state.js`. Keep the folder together. No install needed.
+The hosted page, this download, and GitHub all run these same files.
 
 ## Main controls
 
@@ -20,3 +21,4 @@ Audio saves in the `sounds` folder. Settings save in
 - **Backspace** or **Escape** stops everything.
 - Tap a soundboard tile to play it. Tap it again to stop it.
 - **Shows** switches shows. **?** opens help.
+- Cues can fade in/out and count down. Notes and a show log live in Show.

@@ -552,6 +552,28 @@
       .catch(function () { return false; });
   }
 
+  // Reads an audio file out of sounds/ so it can play from memory.
+  // This is how folder audio plays on the hosted page too, where a
+  // relative sounds/ path does not exist.
+  function getAudioFile(fileName) {
+    if (!folder.handle || folder.permission !== "granted" || !fileName) {
+      return Promise.resolve(null);
+    }
+    var parts = String(fileName).split("/").filter(Boolean);
+    var name = parts.pop();
+    var dirPromise = folder.handle.getDirectoryHandle("sounds");
+    parts.forEach(function (part) {
+      dirPromise = dirPromise.then(function (dir) {
+        return dir.getDirectoryHandle(part);
+      });
+    });
+    return dirPromise.then(function (dir) {
+      return dir.getFileHandle(name);
+    }).then(function (fileHandle) {
+      return fileHandle.getFile();
+    }).catch(function () { return null; });
+  }
+
   function deleteAudioFile(fileName) {
     if (!folder.handle || folder.permission !== "granted" || !fileName) {
       return Promise.resolve(false);
@@ -591,6 +613,7 @@
     setFolderWritesEnabled: setFolderWritesEnabled,
     flushFolderWrites: flushFolderWrites,
     writeAudioFile: writeAudioFile,
+    getAudioFile: getAudioFile,
     audioFileExists: audioFileExists,
     deleteAudioFile: deleteAudioFile,
   };

@@ -23,6 +23,7 @@ function addLocalFiles(files, pageId) {
         if (folderReady()) {
           return window.LCBStorage.writeAudioFile(file, file.name)
             .then(function (fileName) {
+              fileUrls.set(fileName, URL.createObjectURL(file));
               state.sounds.push({
                 id: uid("sound"), title: titleFromFileName(file.name),
                 sourceType: "file", sourceUrl: null, localKey: null,
@@ -30,7 +31,7 @@ function addLocalFiles(files, pageId) {
                 fileSize: file.size, mimeType: mimeType,
                 fileName: fileName, durationSec: durationSec,
                 volume: state.settings.defaultSoundVolume,
-                pageId: pageId || null, hotkey: null,
+                pageId: pageId || null, hotkey: null, note: "",
               });
               done++;
             });
@@ -47,7 +48,7 @@ function addLocalFiles(files, pageId) {
               mimeType: mimeType, fileName: file.name,
               durationSec: durationSec,
               volume: state.settings.defaultSoundVolume,
-              pageId: pageId || null, hotkey: null,
+              pageId: pageId || null, hotkey: null, note: "",
             });
             done++;
           });
@@ -120,6 +121,8 @@ function addCue(kind, sound) {
       ? state.settings.defaultCueVolume : null,
     loop: false, followMode: kind === "wait" ? "continue" : "manual",
     followWaitSec: 3, fadeSec: d.fadeSec || 2, fadeToVolume: d.fadeToVolume || 0,
+    countdownEnabled: false, countdownSec: 10, countdownAutoRun: false,
+    fadeInSec: 0, fadeOutSec: 0,
   };
   state.cues.push(cue);
   selectedCueId = cue.id;
@@ -160,7 +163,8 @@ function exportShow() {
         mimeType: sound.mimeType, durationSec: sound.durationSec,
         volume: sound.volume,
         pageName: (state.pages.find(function (p) { return p.id === sound.pageId; }) || {}).name || null,
-        hotkey: sound.hotkey, sourceType: sound.sourceType,
+        hotkey: sound.hotkey, note: sound.note || "",
+        sourceType: sound.sourceType,
         sourceUrl: sound.sourceUrl, localKey: sound.localKey,
         projectFile: sound.projectFile, filePath: sound.filePath || null,
         fileSize: sound.fileSize,
@@ -175,6 +179,14 @@ function exportShow() {
         ? cues().findIndex(function (c) { return c.id === cue.targetCueId; }) : null;
       copy.order = index;
       return copy;
+    }),
+    log: logEntries().slice().reverse().map(function (entry) {
+      return {
+        kind: entry.kind, message: entry.message,
+        cueNumber: entry.cueNumber, cueTitle: entry.cueTitle,
+        note: entry.note || "", timecodeMs: entry.timecodeMs,
+        occurredAt: entry.occurredAt,
+      };
     }),
   };
   var blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
@@ -216,7 +228,11 @@ function importBundle(bundle, projectFile) {
             x.projectFile === bs.filePath)) ||
           (x.title === bs.title && x.fileName === bs.fileName && x.durationSec === bs.durationSec);
       });
-      if (existing) { soundIdByKey[bs.key] = existing.id; return; }
+      if (existing) {
+        if (bs.note && !existing.note) existing.note = bs.note;
+        soundIdByKey[bs.key] = existing.id;
+        return;
+      }
       var sound = {
         id: uid("sound"), title: bs.title,
         sourceType: bs.sourceType || "local",
@@ -228,6 +244,7 @@ function importBundle(bundle, projectFile) {
         durationSec: bs.durationSec != null ? bs.durationSec : null,
         volume: typeof bs.volume === "number" ? bs.volume : 1,
         pageId: pageIdByName(bs.pageName), hotkey: bs.hotkey || null,
+        note: bs.note || "",
       };
       if (bs.dataBase64) {
         // Embedded sound from an older export: copy it into sounds/
@@ -319,6 +336,11 @@ function importBundle(bundle, projectFile) {
         loop: !!bc.loop, followMode: bc.followMode || "manual",
         followWaitSec: bc.followWaitSec || 3,
         fadeSec: bc.fadeSec || 2, fadeToVolume: bc.fadeToVolume || 0,
+        countdownEnabled: !!bc.countdownEnabled,
+        countdownSec: typeof bc.countdownSec === "number" ? bc.countdownSec : 10,
+        countdownAutoRun: !!bc.countdownAutoRun,
+        fadeInSec: typeof bc.fadeInSec === "number" ? bc.fadeInSec : 0,
+        fadeOutSec: typeof bc.fadeOutSec === "number" ? bc.fadeOutSec : 0,
         _targetIndex: bc.targetIndex,
       };
     });
@@ -329,6 +351,23 @@ function importBundle(bundle, projectFile) {
       delete cue._targetIndex;
       state.cues.push(cue);
     });
+    if (Array.isArray(bundle.log)) {
+      state.logEntries = state.logEntries.filter(function (entry) {
+        return entry.showId !== target.id;
+      });
+      bundle.log.forEach(function (entry) {
+        if (!entry || !entry.message) return;
+        state.logEntries.push({
+          id: uid("log"), showId: target.id,
+          kind: entry.kind || "note", message: entry.message,
+          cueNumber: entry.cueNumber || null,
+          cueTitle: entry.cueTitle || null,
+          note: entry.note || "",
+          timecodeMs: entry.timecodeMs != null ? entry.timecodeMs : null,
+          occurredAt: entry.occurredAt || Date.now(),
+        });
+      });
+    }
     save();
     resolveLocalSounds();
     return { showId: target.id, missingLocal: missing };
@@ -352,5 +391,195 @@ function importShowFile(file) {
   }).catch(function (err) {
     busy = null;
     showStatus(err && err.message ? err.message : "Import failed. Try again.");
+  });
+}
+
+// Add one file and cue it in the same step (Setup → Cue list).
+function addFileAndCue(file) {
+  var before = state.sounds.length;
+  return addLocalFiles([file], null).then(function (errors) {
+    if (errors.length) { showStatus(errors[0]); return errors; }
+    var sound = state.sounds[state.sounds.length - 1];
+    if (sound && state.sounds.length > before) addCue("sound", sound);
+    return errors;
+  });
+}
+// Add one file and attach it to an existing cue (cue inspector).
+function addFileForCue(file, cueId) {
+  var before = state.sounds.length;
+  return addLocalFiles([file], null).then(function (errors) {
+    if (errors.length) return errors;
+    var sound = state.sounds[state.sounds.length - 1];
+    var cue = cues().find(function (c) { return c.id === cueId; });
+    if (sound && cue && state.sounds.length > before) {
+      pushUndo();
+      cue.soundId = sound.id;
+      if (!cue.title.trim() || /^(Audio|Sound) cue$/.test(cue.title.trim())) {
+        cue.title = sound.title;
+      }
+      save(); render();
+      showStatus("Cue " + cue.number + " now plays “" + sound.title + "”.");
+    }
+    return errors;
+  });
+}
+
+// ---------- download the app itself (.zip) ----------
+// The same grouped files, zipped in the browser. Served over
+// http(s) the app fetches its own files; on the hosted page the
+// wrapper hands it a ready-made zip URL (window.LCB_ZIP_URL).
+// Opened as a plain file, browsers block those fetches — but then
+// the folder on disk already is the app.
+var APP_FILES = [
+  "index.html", "manifest.webmanifest", "sw.js", "README.md", "LICENSE",
+  ".gitignore", "settings/settings.js", "settings/app-state.js",
+  "theme/theme.css", "css/app.css", "js/device-storage.js",
+  "js/file-helpers.js", "js/app-state.js", "js/playback.js",
+  "js/library-and-cues.js", "js/project-files.js", "js/views.js",
+  "js/controls.js", "sounds/README.md", "sounds/index.json",
+  "sounds/.gitkeep", "cue-lists/README.md", "cue-lists/index.json",
+  "cue-lists/example-show.cueboard.json", "icons/icon.svg",
+];
+var CRC_TABLE = (function () {
+  var table = new Uint32Array(256);
+  for (var n = 0; n < 256; n++) {
+    var c = n;
+    for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(bytes) {
+  var crc = 0xffffffff;
+  for (var i = 0; i < bytes.length; i++) {
+    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function zipStore(files) {
+  var encoder = new TextEncoder();
+  var chunks = [], central = [], offset = 0;
+  var now = new Date();
+  var dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) |
+    Math.floor(now.getSeconds() / 2);
+  var dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) |
+    ((now.getMonth() + 1) << 5) | now.getDate();
+  files.forEach(function (file) {
+    var nameBytes = encoder.encode(file.name);
+    var crc = crc32(file.bytes);
+    var local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, file.bytes.length, true);
+    local.setUint32(22, file.bytes.length, true);
+    local.setUint16(26, nameBytes.length, true);
+    chunks.push(new Uint8Array(local.buffer), nameBytes, file.bytes);
+    var entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014b50, true);
+    entry.setUint16(4, 20, true);
+    entry.setUint16(6, 20, true);
+    entry.setUint16(8, 0x0800, true);
+    entry.setUint16(12, dosTime, true);
+    entry.setUint16(14, dosDate, true);
+    entry.setUint32(16, crc, true);
+    entry.setUint32(20, file.bytes.length, true);
+    entry.setUint32(24, file.bytes.length, true);
+    entry.setUint16(28, nameBytes.length, true);
+    entry.setUint32(42, offset, true);
+    central.push(new Uint8Array(entry.buffer), nameBytes);
+    offset += 30 + nameBytes.length + file.bytes.length;
+  });
+  var centralSize = central.reduce(function (sum, c) { return sum + c.length; }, 0);
+  var end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob(
+    chunks.concat(central, [new Uint8Array(end.buffer)]),
+    { type: "application/zip" });
+}
+function iconPngBytes(size) {
+  var canvas = document.createElement("canvas");
+  canvas.width = size; canvas.height = size;
+  var ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.resolve(new Uint8Array());
+  ctx.fillStyle = "#0b0b0f";
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#2ee06f";
+  ctx.beginPath();
+  ctx.moveTo(size * 0.34, size * 0.24);
+  ctx.lineTo(size * 0.34, size * 0.76);
+  ctx.lineTo(size * 0.78, size * 0.5);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#f5b301";
+  ctx.beginPath();
+  ctx.arc(size * 0.24, size * 0.5, size * 0.055, 0, Math.PI * 2);
+  ctx.fill();
+  return new Promise(function (resolve) {
+    canvas.toBlob(function (blob) {
+      if (!blob) { resolve(new Uint8Array()); return; }
+      blob.arrayBuffer().then(function (buf) {
+        resolve(new Uint8Array(buf));
+      });
+    }, "image/png");
+  });
+}
+function downloadAppZip() {
+  if (window.LCB_ZIP_URL) {
+    var link = document.createElement("a");
+    link.href = window.LCB_ZIP_URL;
+    link.download = "live-cue-board.zip";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    showStatus("Downloading live-cue-board.zip — unzip it and open index.html in Chrome.");
+    return;
+  }
+  if (!canReadProjectFiles()) {
+    showStatus("This copy already is the app folder. The ZIP is the " +
+      "live-cue-board download on GitHub (Releases).");
+    return;
+  }
+  busy = "Building live-cue-board.zip…";
+  render();
+  Promise.all(APP_FILES.map(function (path) {
+    return fetch(path, { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("Could not read " + path);
+      return res.arrayBuffer();
+    }).then(function (buf) {
+      return { name: "live-cue-board/" + path, bytes: new Uint8Array(buf) };
+    }).catch(function () {
+      // sounds/.gitkeep and friends may not be served; keep the zip
+      // complete with an empty placeholder instead of failing.
+      return { name: "live-cue-board/" + path, bytes: new Uint8Array() };
+    });
+  })).then(function (files) {
+    return Promise.all([iconPngBytes(192), iconPngBytes(512)])
+      .then(function (icons) {
+        files.push(
+          { name: "live-cue-board/icons/icon-192.png", bytes: icons[0] },
+          { name: "live-cue-board/icons/icon-512.png", bytes: icons[1] });
+        return zipStore(files);
+      });
+  }).then(function (blob) {
+    busy = null;
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "live-cue-board.zip";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    showStatus("Downloading live-cue-board.zip — unzip it and open index.html in Chrome.");
+  }).catch(function (err) {
+    busy = null;
+    showStatus(err && err.message ? err.message : "The ZIP could not be built here.");
   });
 }

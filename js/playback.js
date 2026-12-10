@@ -3,6 +3,7 @@
 function removeInstance(key) {
   var inst = instances.get(key);
   if (inst && inst.fadeTimer) clearInterval(inst.fadeTimer);
+  if (inst && inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
   instances.delete(key);
 }
 function stopInstance(key) {
@@ -13,11 +14,13 @@ function stopInstance(key) {
   removeInstance(key);
   pendingFollow = pendingFollow.filter(function (p) { return p.instanceKey !== key; });
 }
-function panicStop() {
+function panicStop(logIt) {
+  if (logIt) addLog("stop", "Stop all");
   Array.from(instances.keys()).forEach(stopInstance);
   activeWait = null;
   pendingAuto = null;
   pendingFollow = [];
+  cueCountdown = null;
   undoGo = null;
   pauseTimecode();
   render();
@@ -26,6 +29,8 @@ function fadeInstance(key, toLevel, seconds) {
   var inst = instances.get(key);
   if (!inst) return;
   if (inst.fadeTimer) clearInterval(inst.fadeTimer);
+  if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+  inst.fadeOutTimer = null;
   var from = inst.level, started = Date.now();
   var durationMs = Math.max(50, seconds * 1000);
   inst.fadeTimer = setInterval(function () {
@@ -39,7 +44,32 @@ function fadeInstance(key, toLevel, seconds) {
     }
   }, 40);
 }
-function playInstance(key, cueId, sound, title, level, loop) {
+// Fade-out envelope: land the fade at the end of the sound. A
+// looping cue never ends, so it never fades out on its own.
+function scheduleFadeOut(inst) {
+  if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+  inst.fadeOutTimer = null;
+  if (!inst.fadeOutSec || inst.el.loop) return;
+  var duration = isFinite(inst.el.duration) && inst.el.duration > 0
+    ? inst.el.duration : inst.durationSec;
+  if (!duration) {
+    inst.el.addEventListener("loadedmetadata", function onMeta() {
+      inst.el.removeEventListener("loadedmetadata", onMeta);
+      if (instances.get(inst.key) === inst) scheduleFadeOut(inst);
+    });
+    return;
+  }
+  var remainingMs = Math.max(0,
+    (duration - inst.fadeOutSec - inst.el.currentTime) * 1000);
+  inst.fadeOutTimer = setTimeout(function () {
+    inst.fadeOutTimer = null;
+    if (instances.get(inst.key) === inst && !inst.el.paused) {
+      fadeInstance(inst.key, 0, inst.fadeOutSec);
+    }
+  }, remainingMs);
+}
+function playInstance(key, cueId, sound, title, level, loop, opts) {
+  var options = opts || {};
   var src = soundSrc(sound);
   if (!src) {
     removeInstance(key);
@@ -51,10 +81,16 @@ function playInstance(key, cueId, sound, title, level, loop) {
   }
   var inst = instances.get(key);
   if (!inst || inst.src !== src) {
-    if (inst) { inst.el.pause(); if (inst.fadeTimer) clearInterval(inst.fadeTimer); }
+    if (inst) {
+      inst.el.pause();
+      if (inst.fadeTimer) clearInterval(inst.fadeTimer);
+      if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+    }
     var el = new Audio(src);
     el.preload = "auto";
-    inst = { key: key, el: el, src: src, soundId: sound.id, cueId: cueId, title: title, level: level, fadeTimer: null };
+    inst = { key: key, el: el, src: src, soundId: sound.id, cueId: cueId,
+      title: title, level: level, fadeTimer: null, fadeOutTimer: null,
+      fadeOutSec: 0, durationSec: null };
     instances.set(key, inst);
     el.addEventListener("ended", function () {
       removeInstance(key);
@@ -81,16 +117,23 @@ function playInstance(key, cueId, sound, title, level, loop) {
     });
   }
   if (inst.fadeTimer) clearInterval(inst.fadeTimer);
+  if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
   inst.fadeTimer = null;
+  inst.fadeOutTimer = null;
   inst.key = key;
   inst.cueId = cueId;
   inst.soundId = sound.id;
   inst.title = title;
-  inst.level = level;
+  inst.fadeOutSec = options.fadeOutSec || 0;
+  inst.durationSec = options.durationSec || sound.durationSec || null;
   inst.el.loop = !!loop;
-  inst.el.volume = Math.min(1, level * state.settings.masterVolume);
+  var fadeInSec = options.fadeInSec || 0;
+  inst.level = fadeInSec > 0 ? 0 : level;
+  inst.el.volume = Math.min(1, inst.level * state.settings.masterVolume);
   try { inst.el.currentTime = 0; } catch (e) {}
   playError = null;
+  if (fadeInSec > 0) fadeInstance(key, level, fadeInSec);
+  scheduleFadeOut(inst);
   inst.el.play().then(render).catch(function () {
     removeInstance(key);
     playError = "Could not play “" + title + "”. Tap its tile once, then try GO again.";
@@ -140,7 +183,9 @@ function fireCue(cue, index, depth) {
       return;
     }
     playInstance("cue:" + cue.id, cue.id, sound, cue.title,
-      cue.volume != null ? cue.volume : sound.volume, cue.loop);
+      cue.volume != null ? cue.volume : sound.volume, cue.loop,
+      { fadeInSec: cue.fadeInSec, fadeOutSec: cue.fadeOutSec,
+        durationSec: sound.durationSec });
     settleAfter(cue, index, depth);
   } else if (cue.kind === "wait") {
     setStandby(cue.id);
@@ -162,8 +207,14 @@ function fireCue(cue, index, depth) {
     var pkey = cue.targetCueId ? "cue:" + cue.targetCueId : null;
     var inst = pkey ? instances.get(pkey) : null;
     if (inst) {
-      if (inst.el.paused) inst.el.play().catch(function () {});
-      else inst.el.pause();
+      if (inst.el.paused) {
+        inst.el.play().catch(function () {});
+        scheduleFadeOut(inst);
+      } else {
+        inst.el.pause();
+        if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
+        inst.fadeOutTimer = null;
+      }
     } else {
       showStatus("Pause cue " + cue.number + ": its target is not playing.");
     }
@@ -178,6 +229,51 @@ function completeWait() {
   if (list[idx]) settleAfter(list[idx], idx, 0);
   else render();
 }
+// Optional per-cue countdown. Off unless the cue turns it on; it
+// starts when that cue becomes standby in Show view, and only
+// auto-runs when the cue's auto-run switch is also on. Called from
+// render() before painting, so it must not render itself.
+function syncCueCountdown() {
+  var list = cues();
+  var standbyCue = list.find(function (c) { return c.id === standbyId(); });
+  if (view !== "show" || !show() || !standbyCue || finished ||
+      activeWait || pendingAuto || pendingFollow.length > 0 ||
+      !standbyCue.countdownEnabled) {
+    if (cueCountdown && (!standbyCue || cueCountdown.cueId !== standbyCue.id ||
+        view !== "show" || finished || !standbyCue.countdownEnabled)) {
+      cueCountdown = null;
+    }
+    return;
+  }
+  if (cueCountdown && cueCountdown.cueId === standbyCue.id) {
+    if (cueCountdown.totalSec !== standbyCue.countdownSec ||
+        cueCountdown.autoRun !== standbyCue.countdownAutoRun) {
+      cueCountdown = {
+        cueId: standbyCue.id,
+        endsAt: Date.now() + standbyCue.countdownSec * 1000,
+        totalSec: standbyCue.countdownSec,
+        autoRun: standbyCue.countdownAutoRun, due: false,
+      };
+      setTimeout(checkTimers, standbyCue.countdownSec * 1000 + 20);
+    }
+    return;
+  }
+  cueCountdown = {
+    cueId: standbyCue.id,
+    endsAt: Date.now() + standbyCue.countdownSec * 1000,
+    totalSec: standbyCue.countdownSec,
+    autoRun: standbyCue.countdownAutoRun, due: false,
+  };
+  setTimeout(checkTimers, standbyCue.countdownSec * 1000 + 20);
+}
+function autoRunCountdownCue(cue, index) {
+  captureUndoGo(cue);
+  addLog("auto", "Countdown auto-run — cue " + cue.number +
+    " “" + cue.title + "”", { cue: cue });
+  startTimecode();
+  cueCountdown = null;
+  fireCue(cue, index, 0);
+}
 function checkTimers() {
   var now = Date.now();
   if (activeWait && now >= activeWait.endsAt) completeWait();
@@ -189,6 +285,20 @@ function checkTimers() {
     if (cue && standbyId() === cue.id) fireCue(cue, idx, 0);
     else render();
   }
+  if (cueCountdown && !cueCountdown.due && now >= cueCountdown.endsAt) {
+    var clist = cues();
+    var cidx = clist.findIndex(function (c) { return c.id === cueCountdown.cueId; });
+    var ccue = clist[cidx];
+    if (!ccue || standbyId() !== ccue.id) {
+      cueCountdown = null;
+      render();
+    } else if (cueCountdown.autoRun) {
+      autoRunCountdownCue(ccue, cidx);
+    } else {
+      cueCountdown = Object.assign({}, cueCountdown, { due: true });
+      render();
+    }
+  }
 }
 setInterval(function () {
   checkTimers();
@@ -199,9 +309,21 @@ setInterval(function () {
       bar.style.width = Math.min(100, inst.el.currentTime / inst.el.duration * 100) + "%";
     }
   });
-  var timer = activeWait || pendingAuto;
+  var timer = activeWait || pendingAuto ||
+    (cueCountdown && !cueCountdown.due ? cueCountdown : null);
   document.querySelectorAll("[data-countdown]").forEach(function (cd) {
-    if (timer) cd.textContent = Math.max(0, (timer.endsAt - Date.now()) / 1000).toFixed(1) + "s";
+    if (timer) {
+      cd.textContent = fmtCountdown(
+        Math.max(0, (timer.endsAt - Date.now()) / 1000));
+    }
+  });
+  document.querySelectorAll("[data-elapsed]").forEach(function (el) {
+    var inst = instances.get(el.getAttribute("data-elapsed"));
+    if (inst) {
+      el.textContent = fmtDuration(inst.el.currentTime) +
+        (isFinite(inst.el.duration) && inst.el.duration > 0
+          ? " / " + fmtDuration(inst.el.duration) : "");
+    }
   });
   document.querySelectorAll("[data-countdown-bar]").forEach(function (bar) {
     if (timer && timer.totalSec > 0) {
@@ -217,8 +339,12 @@ setInterval(function () {
 function go() {
   if (activeWait) {
     var waitCue = cues().find(function (c) { return c.id === activeWait.cueId; });
-    if (waitCue) captureUndoGo(waitCue);
+    if (waitCue) {
+      captureUndoGo(waitCue);
+      addLog("go", "GO — skipped wait cue " + waitCue.number, { cue: waitCue });
+    }
     startTimecode();
+    cueCountdown = null;
     completeWait();
     return;
   }
@@ -226,7 +352,10 @@ function go() {
   var idx = list.findIndex(function (c) { return c.id === standbyId(); });
   if (list[idx]) {
     captureUndoGo(list[idx]);
+    addLog("go", (pendingAuto ? "GO now — cue " : "GO — cue ") +
+      list[idx].number + " “" + list[idx].title + "”", { cue: list[idx] });
     startTimecode();
+    cueCountdown = null;
     fireCue(list[idx], idx, 0);
   }
 }
@@ -240,6 +369,8 @@ function resetShow() {
   timecode = { running: false, startedAt: null, accumulatedMs: 0 };
   var list = cues();
   setStandby(list.length ? list[0].id : null, false);
+  addLog("reset", "Reset show to first cue",
+    { cue: list[0] || null, timecodeMs: 0 });
   render();
 }
 
@@ -266,13 +397,14 @@ function pauseTimecode() {
     };
   }
 }
-function resetTimecode() {
+function resetTimecode(logIt) {
   var now = Date.now();
   timecode = {
     running: timecode.running,
     startedAt: timecode.running ? now : null,
     accumulatedMs: 0,
   };
+  if (logIt) addLog("reset", "Reset timecode", { timecodeMs: 0 });
   render();
 }
 
@@ -293,6 +425,7 @@ function captureUndoGo(cue) {
     activeWait: activeWait ? Object.assign({}, activeWait) : null,
     pendingAuto: pendingAuto ? Object.assign({}, pendingAuto) : null,
     pendingFollow: pendingFollow.slice(),
+    cueCountdown: cueCountdown ? Object.assign({}, cueCountdown) : null,
     instances: Array.from(instances.values())
       .filter(function (inst) { return inst.key.indexOf("cue:") === 0; })
       .map(function (inst) {
@@ -322,8 +455,15 @@ function undoLastGo() {
     ? Object.assign({}, snapshot.pendingAuto, { endsAt: snapshot.pendingAuto.endsAt + elapsedMs })
     : null;
   pendingFollow = snapshot.pendingFollow.slice();
+  cueCountdown = snapshot.cueCountdown
+    ? Object.assign({}, snapshot.cueCountdown,
+        { endsAt: snapshot.cueCountdown.endsAt + elapsedMs })
+    : null;
   if (activeWait) setTimeout(checkTimers, Math.max(0, activeWait.endsAt - Date.now()) + 20);
   if (pendingAuto) setTimeout(checkTimers, Math.max(0, pendingAuto.endsAt - Date.now()) + 20);
+  if (cueCountdown && !cueCountdown.due) {
+    setTimeout(checkTimers, Math.max(0, cueCountdown.endsAt - Date.now()) + 20);
+  }
   timecode = Object.assign({}, snapshot.timecode);
   setStandby(snapshot.standbyId, snapshot.finished);
   snapshot.instances.forEach(function (saved) {
@@ -344,6 +484,11 @@ function undoLastGo() {
   });
   undoGo = null;
   playError = null;
+  addLog("undo", "Undo GO — back to cue " + snapshot.cueNumber +
+    " “" + snapshot.cueTitle + "”", {
+      cue: cues().find(function (c) { return c.id === snapshot.cueId; }) || null,
+      timecodeMs: Math.round(snapshot.timecode.accumulatedMs),
+    });
   render();
   showStatus("Undid GO. Standby is back on cue " + snapshot.cueNumber +
     " \u201c" + snapshot.cueTitle + "\u201d.");
@@ -354,6 +499,7 @@ function jumpStandby(id) {
   activeWait = null;
   pendingAuto = null;
   pendingFollow = [];
+  cueCountdown = null;
   undoGo = null;
   setStandby(id);
   render();
@@ -363,6 +509,7 @@ function clearShowRuntime() {
   activeWait = null;
   pendingAuto = null;
   pendingFollow = [];
+  cueCountdown = null;
   undoGo = null;
   finished = false;
   timecode = { running: false, startedAt: null, accumulatedMs: 0 };

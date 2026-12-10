@@ -18,7 +18,78 @@ function twoStep(key, fn) {
 }
 var holdTimer = null;
 
-// Header Shows tab + ? help walkthrough (same as the hosted app).
+// Read the cue inspector into a fields object. Returns {error}
+// instead when a number is out of range, so Save can say why.
+function readInspector(cue) {
+  function num(id, label, min, max, fallback) {
+    var raw = fieldValue(id);
+    if (raw === "") return fallback;
+    var n = Number(raw);
+    if (!isFinite(n) || n < min || n > max) {
+      throw new Error(label + " must be between " + min + " and " + max + ".");
+    }
+    return n;
+  }
+  function checked(id) {
+    var el = document.getElementById(id);
+    return !!(el && el.checked);
+  }
+  var fields = {
+    number: fieldValue("cue-number").trim().slice(0, 12) || cue.number,
+    title: fieldValue("cue-title").trim().slice(0, 120) || cue.title,
+    note: fieldValue("cue-note").trim().slice(0, 300),
+    soundId: cue.soundId,
+    targetCueId: cue.targetCueId,
+    waitSec: cue.waitSec,
+    volume: cue.volume,
+    loop: cue.loop,
+    followMode: fieldValue("cue-follow") || "manual",
+    followWaitSec: num("cue-follow-wait", "Pause before next cue", 0.5, 600, cue.followWaitSec),
+    fadeSec: cue.fadeSec,
+    fadeToVolume: cue.fadeToVolume,
+    countdownEnabled: checked("cue-countdown-enabled"),
+    countdownSec: cue.countdownSec,
+    countdownAutoRun: cue.countdownAutoRun,
+    fadeInSec: cue.fadeInSec,
+    fadeOutSec: cue.fadeOutSec,
+  };
+  if (cue.kind === "sound") {
+    fields.soundId = fieldValue("cue-sound") || null;
+    fields.volume = checked("cue-use-sound-level")
+      ? null : Number(fieldValue("cue-volume")) / 100;
+    fields.loop = checked("cue-loop");
+    fields.fadeInSec = num("cue-fade-in", "Fade in", 0, 60, 0);
+    fields.fadeOutSec = num("cue-fade-out", "Fade out", 0, 60, 0);
+  }
+  if (cue.kind === "wait") {
+    fields.waitSec = num("cue-wait", "Wait length", 0.5, 600, cue.waitSec || 1);
+  }
+  if (["fade", "stop", "pause"].indexOf(cue.kind) >= 0) {
+    fields.targetCueId = fieldValue("cue-target") || null;
+  }
+  if (cue.kind === "fade") {
+    fields.fadeSec = num("cue-fade-sec", "Fade time", 0.1, 60, cue.fadeSec);
+    fields.fadeToVolume = Math.min(1, Math.max(0,
+      Number(fieldValue("cue-fade-to")) / 100 || 0));
+  }
+  if (fields.countdownEnabled) {
+    fields.countdownSec = num("cue-countdown-sec", "Countdown length",
+      0.5, 3600, cue.countdownSec);
+    fields.countdownAutoRun = checked("cue-countdown-auto");
+  }
+  return fields;
+}
+// Draft unsaved inspector edits on this device.
+function saveCueDraft() {
+  var cue = cues().find(function (c) { return c.id === selectedCueId; });
+  if (!cue || !document.getElementById("cue-number")) return;
+  try {
+    localStorage.setItem(cueDraftKey(cue.id),
+      JSON.stringify(readInspector(cue)));
+  } catch (e) { /* invalid number mid-typing; keep the last draft */ }
+}
+
+// Header Shows tab + ? help walkthrough.
 function closeShowsMenu() {
   showsMenuOpen = false;
   showsMenuError = null;
@@ -49,6 +120,9 @@ function deleteShowById(id) {
   if (!target) return;
   var wasCurrent = state.selectedShowId === id;
   state.cues = state.cues.filter(function (c) { return c.showId !== id; });
+  state.logEntries = (state.logEntries || []).filter(function (e) {
+    return e.showId !== id;
+  });
   state.shows = state.shows.filter(function (s) { return s.id !== id; });
   delete state.standbyByShow[id];
   if (wasCurrent) {
@@ -72,12 +146,38 @@ function goToHelpStep(index) {
 }
 
 document.addEventListener("submit", function (event) {
-  if (event.target.getAttribute("data-form") === "create-show-menu") {
+  var form = event.target.getAttribute("data-form");
+  if (form === "create-show-menu") {
     event.preventDefault();
     createShowFromMenu();
+  } else if (form === "log-note") {
+    event.preventDefault();
+    var note = fieldValue("log-note").trim();
+    if (!note) {
+      logError = "Write the note first.";
+      render();
+      return;
+    }
+    logError = null;
+    addLog("note", "Operator note", { note: note.slice(0, 1000) });
+    render();
+  } else if (form === "rename-page" || form === "rename-show") {
+    event.preventDefault();
+    var name = fieldValue("rename-input").trim();
+    var id = event.target.getAttribute("data-id");
+    if (!name) { showStatus("Give it a name first."); return; }
+    if (form === "rename-page") {
+      var page = state.pages.find(function (x) { return x.id === id; });
+      if (page) page.name = name.slice(0, 60);
+    } else {
+      var renShow = state.shows.find(function (x) { return x.id === id; });
+      if (renShow) renShow.name = name.slice(0, 80);
+    }
+    renameTarget = null;
+    save(); render();
   }
 });
-// Tapping outside the Shows panel closes it, like the hosted app.
+// Tapping outside the Shows panel closes it.
 document.addEventListener("pointerdown", function (event) {
   if (showsMenuOpen && !event.target.closest(".shows-wrap")) {
     closeShowsMenu();
@@ -156,14 +256,14 @@ document.addEventListener("click", function (event) {
     case "set-layout":
       state.settings.layoutMode = id; save(); render();
       break;
-    case "panic": panicStop(); break;
+    case "panic": panicStop(true); break;
     case "go": go(); break;
     case "undo-go": undoLastGo(); break;
     case "tc-toggle":
       if (timecode.running) pauseTimecode(); else startTimecode();
       render();
       break;
-    case "tc-reset": resetTimecode(); break;
+    case "tc-reset": resetTimecode(true); break;
     case "reset-show": resetShow(); break;
     case "lock-show":
       state.locked = true; save(); render();
@@ -217,6 +317,12 @@ document.addEventListener("click", function (event) {
     case "cue-up": moveCue(id, -1); break;
     case "cue-down": moveCue(id, 1); break;
     case "add-cue": addCue(id, null); break;
+    case "add-audio-cue": {
+      var picked = soundById(fieldValue("new-cue-sound"));
+      if (picked) addCue("sound", picked);
+      else showStatus("Pick a sound from the board first.");
+      break;
+    }
     case "renumber":
       pushUndo();
       cues().forEach(function (cue, i) { cue.number = String(i + 1); });
@@ -225,32 +331,47 @@ document.addEventListener("click", function (event) {
     case "save-cue": {
       var editCue = cues().find(function (c) { return c.id === id; });
       if (!editCue) break;
+      var fields;
+      try { fields = readInspector(editCue); }
+      catch (err) { showStatus(err.message); break; }
       pushUndo();
-      editCue.number = fieldValue("cue-number").trim() || editCue.number;
-      editCue.title = fieldValue("cue-title").trim() || editCue.title;
-      editCue.note = fieldValue("cue-note").trim();
-      if (editCue.kind === "sound") {
-        editCue.soundId = fieldValue("cue-sound") || null;
-        var useSound = document.getElementById("cue-use-sound-level");
-        editCue.volume = useSound && useSound.checked
-          ? null : Number(fieldValue("cue-volume")) / 100;
-        var loopEl = document.getElementById("cue-loop");
-        editCue.loop = !!(loopEl && loopEl.checked);
-      }
-      if (editCue.kind === "wait") {
-        editCue.waitSec = Math.max(0.5, Number(fieldValue("cue-wait")) || 1);
-      }
-      if (["fade", "stop", "pause"].indexOf(editCue.kind) >= 0) {
-        editCue.targetCueId = fieldValue("cue-target") || null;
-      }
-      if (editCue.kind === "fade") {
-        editCue.fadeSec = Math.max(0.1, Number(fieldValue("cue-fade-sec")) || 2);
-        editCue.fadeToVolume = Math.min(1, Math.max(0, Number(fieldValue("cue-fade-to")) / 100 || 0));
-      }
-      editCue.followMode = fieldValue("cue-follow") || "manual";
-      editCue.followWaitSec = Math.max(0.5, Number(fieldValue("cue-follow-wait")) || 3);
+      Object.assign(editCue, fields);
+      clearCueDraft(editCue.id);
       save(); render();
       showStatus("Cue " + editCue.number + " saved.");
+      break;
+    }
+    case "discard-cue-draft":
+      clearCueDraft(id);
+      render();
+      showStatus("Unsaved edits discarded.");
+      break;
+    case "cue-preset": {
+      // data-id carries the preset name here, not a cue id.
+      var preset = id;
+      var target = cues().find(function (c) { return c.id === selectedCueId; });
+      if (!target) break;
+      var draftFields;
+      try { draftFields = readInspector(target); }
+      catch (err) { draftFields = Object.assign({}, target); }
+      if (preset === "manual") {
+        draftFields.followMode = "manual";
+        draftFields.countdownEnabled = false;
+        draftFields.countdownAutoRun = false;
+      } else if (preset === "follow") {
+        draftFields.followMode = "follow";
+      } else if (preset === "continue") {
+        draftFields.followMode = "continue";
+      } else if (preset === "countdown") {
+        draftFields.countdownEnabled = true;
+        draftFields.countdownAutoRun = true;
+        if (!(draftFields.countdownSec > 0)) draftFields.countdownSec = 10;
+      }
+      try {
+        localStorage.setItem(cueDraftKey(target.id),
+          JSON.stringify(draftFields));
+      } catch (e) {}
+      render();
       break;
     }
     case "delete-cue":
@@ -282,6 +403,7 @@ document.addEventListener("click", function (event) {
       var title = fieldValue("opt-title").trim();
       if (!title) { dialogErrors = ["Give the sound a name."]; render(); break; }
       saveSound.title = title;
+      saveSound.note = fieldValue("opt-note").trim().slice(0, 500);
       saveSound.volume = Number(fieldValue("opt-volume")) / 100;
       saveSound.pageId = fieldValue("opt-page") || null;
       save(); dialog = null; render();
@@ -328,14 +450,12 @@ document.addEventListener("click", function (event) {
       save(); render();
       break;
     }
-    case "rename-page": {
-      var page = state.pages.find(function (p) { return p.id === id; });
-      var newName = page && window.prompt("Rename page", page.name);
-      if (page && newName && newName.trim()) {
-        page.name = newName.trim(); save(); render();
-      }
+    case "rename-page":
+      renameTarget = { kind: "page", id: id };
+      render();
+      var pageInput = document.getElementById("rename-input");
+      if (pageInput) { pageInput.focus(); pageInput.select(); }
       break;
-    }
     case "delete-page":
       twoStep("delete-page:" + id, function () {
         state.sounds.forEach(function (s) { if (s.pageId === id) s.pageId = null; });
@@ -357,14 +477,16 @@ document.addEventListener("click", function (event) {
       if (state.selectedShowId !== id) clearShowRuntime();
       state.selectedShowId = id; save(); view = "show"; render();
       break;
-    case "rename-show": {
-      var renShow = state.shows.find(function (s) { return s.id === id; });
-      var renName = renShow && window.prompt("Rename show", renShow.name);
-      if (renShow && renName && renName.trim()) {
-        renShow.name = renName.trim(); save(); render();
-      }
+    case "rename-show":
+      renameTarget = { kind: "show", id: id };
+      render();
+      var showInput = document.getElementById("rename-input");
+      if (showInput) { showInput.focus(); showInput.select(); }
       break;
-    }
+    case "cancel-rename":
+      renameTarget = null;
+      render();
+      break;
     case "duplicate-show": {
       var srcShow = state.shows.find(function (s) { return s.id === id; });
       if (!srcShow) break;
@@ -390,6 +512,94 @@ document.addEventListener("click", function (event) {
       twoStep("delete-show:" + id, function () { deleteShowById(id); });
       break;
     case "export-show": exportShow(); break;
+    case "download-zip": downloadAppZip(); break;
+    case "reset-sizes":
+      state.settings.fontScale = 1;
+      state.settings.appZoom = 1;
+      save(); render();
+      showStatus("Font and app sizes reset to 100%.");
+      break;
+    case "save-standby-notes": {
+      var noteCue = cues().find(function (c) { return c.id === id; });
+      if (!noteCue || state.locked) break;
+      noteCue.note = fieldValue("standby-cue-note").trim().slice(0, 300);
+      var noteSound = noteCue.kind === "sound"
+        ? soundById(noteCue.soundId) : null;
+      if (noteSound && document.getElementById("standby-sound-note")) {
+        noteSound.note =
+          fieldValue("standby-sound-note").trim().slice(0, 500);
+      }
+      save();
+      addLog("note",
+        "Notes updated for cue " + noteCue.number +
+          " \u201c" + noteCue.title + "\u201d",
+        { cueNumber: noteCue.number, cueTitle: noteCue.title });
+      render();
+      showStatus("Notes saved for cue " + noteCue.number + ".");
+      break;
+    }
+    case "instance-pause": {
+      var pInst = instances.get(id);
+      if (pInst) {
+        if (pInst.el.paused) {
+          pInst.el.play().catch(function () {});
+          scheduleFadeOut(pInst);
+        } else {
+          pInst.el.pause();
+          if (pInst.fadeOutTimer) clearTimeout(pInst.fadeOutTimer);
+          pInst.fadeOutTimer = null;
+        }
+        render();
+      }
+      break;
+    }
+    case "instance-fade": fadeInstance(id, 0, 1.5); break;
+    case "instance-stop": stopInstance(id); render(); break;
+    case "export-log": {
+      var s = show();
+      var entries = logEntries().slice().reverse();
+      if (!s || !entries.length) break;
+      var lines = ["Show log \u2014 " + s.name,
+        "Exported " + new Date().toLocaleString(), ""];
+      entries.forEach(function (entry) {
+        lines.push(fmtLogTime(entry.occurredAt) +
+          (entry.timecodeMs != null
+            ? "  TC " + fmtTimecode(entry.timecodeMs) : "") +
+          "  [" + String(entry.kind).toUpperCase() + "] " + entry.message +
+          (entry.note ? "\n  " + entry.note.replace(/\n/g, "\n  ") : ""));
+      });
+      var blob = new Blob([lines.join("\n") + "\n"],
+        { type: "text/plain" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = s.name.replace(/[^a-z0-9]+/gi, "-") + "-log.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      break;
+    }
+    case "clear-log":
+      confirmAction = "clear-log";
+      render();
+      break;
+    case "confirm-clear-log": {
+      confirmAction = null;
+      var cur = show();
+      if (cur) {
+        state.logEntries = (state.logEntries || []).filter(function (e) {
+          return e.showId !== cur.id;
+        });
+        save();
+      }
+      render();
+      showStatus("Show log cleared.");
+      break;
+    }
+    case "keep-log":
+      confirmAction = null;
+      render();
+      break;
   }
 });
 
@@ -414,6 +624,18 @@ document.addEventListener("pointerdown", function (event) {
 });
 
 document.addEventListener("change", function (event) {
+  // Inspector edits draft themselves, whatever control changed.
+  if (event.target.closest &&
+      event.target.closest("[id^='cue-']") &&
+      document.getElementById("cue-number")) {
+    saveCueDraft();
+    // Countdown toggle reveals its fields; follow select updates
+    // the summary. Re-render only for those two.
+    if (event.target.id === "cue-countdown-enabled" ||
+        event.target.id === "cue-follow" ||
+        event.target.id === "cue-loop" ||
+        event.target.id === "cue-sound") render();
+  }
   var target = event.target.closest("[data-action-change]");
   if (!target) return;
   var action = target.getAttribute("data-action-change");
@@ -504,6 +726,18 @@ document.addEventListener("change", function (event) {
       });
       break;
     }
+    case "add-file-cue": {
+      var cueFile = target.files && target.files[0];
+      target.value = "";
+      if (cueFile) addFileAndCue(cueFile);
+      break;
+    }
+    case "add-file-for-cue": {
+      var forFile = target.files && target.files[0];
+      target.value = "";
+      if (forFile) addFileForCue(forFile, id);
+      break;
+    }
     case "import-show": {
       var importFile = target.files && target.files[0];
       target.value = "";
@@ -519,10 +753,19 @@ document.addEventListener("change", function (event) {
     case "auto-lock": state.settings.autoLockOnShow = target.checked; save(); break;
     case "auto-scroll": state.settings.autoScrollStandby = target.checked; save(); break;
     case "confirm-delete": state.settings.confirmDeleteCue = target.checked; save(); break;
+    case "preload-sounds":
+      state.settings.preloadSounds = target.checked;
+      save();
+      preloadRemoteSounds().then(function () { render(); });
+      break;
   }
 });
 
 document.addEventListener("input", function (event) {
+  if (event.target.id && event.target.id.indexOf("cue-") === 0 &&
+      document.getElementById("cue-number")) {
+    saveCueDraft();
+  }
   var target = event.target.closest("[data-action-input]");
   if (!target) return;
   var action = target.getAttribute("data-action-input");
@@ -550,6 +793,17 @@ document.addEventListener("input", function (event) {
       break;
     }
     case "opt-volume": break; // label handled above; saved on Save
+    case "cue-fade-to": break; // label handled above; saved on Save
+    case "cue-fade-in-slider": {
+      var fadeInEl = document.getElementById("cue-fade-in");
+      if (fadeInEl) { fadeInEl.value = target.value; saveCueDraft(); }
+      break;
+    }
+    case "cue-fade-out-slider": {
+      var fadeOutEl = document.getElementById("cue-fade-out");
+      if (fadeOutEl) { fadeOutEl.value = target.value; saveCueDraft(); }
+      break;
+    }
   }
 });
 
@@ -587,7 +841,7 @@ document.addEventListener("keydown", function (event) {
     return;
   }
 
-  // Escape closes help / the Shows panel first, like the hosted app;
+  // Escape closes help / the Shows panel first;
   // Space does not fire GO while help is open.
   if (event.key === "Escape" && (helpOpen || showsMenuOpen)) {
     event.preventDefault();
@@ -619,7 +873,7 @@ document.addEventListener("keydown", function (event) {
   if (typing || dialog) return;
   if (event.key === "Backspace" || event.key === "Escape") {
     event.preventDefault();
-    panicStop();
+    panicStop(true);
     return;
   }
   if (view === "show" && state.settings.spaceGo &&
@@ -672,6 +926,8 @@ document.addEventListener("visibilitychange", function () {
 document.title = config.appName || "Live Cue Board";
 if (view === "show" && state.settings.autoLockOnShow) state.locked = true;
 resolveLocalSounds();
+resolveFolderSounds();
+preloadRemoteSounds();
 refreshStorage();
 render();
 // Restore the remembered app folder. If Chrome still grants access,
@@ -687,7 +943,10 @@ window.LCBStorage.initFolder().then(function () {
 setInterval(function () {
   if (document.visibilityState === "visible") rescanProjectFiles(false);
 }, 5000);
+// Only the served/downloaded copy has sw.js beside it (it links a
+// manifest); the hosted page runs these files without one.
 if ("serviceWorker" in navigator &&
+    document.querySelector('link[rel="manifest"]') &&
     (location.protocol === "http:" || location.protocol === "https:")) {
   navigator.serviceWorker.register("sw.js").then(function () {
     return navigator.serviceWorker.ready;

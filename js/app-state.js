@@ -1,5 +1,7 @@
 // Live Cue Board — app state, settings, and shared helpers.
 // Plain JavaScript, no build step: edit and reload.
+// This is the one app: the hosted page runs these exact files, and
+// the GitHub / ZIP copy is the same files, so the two never drift.
 // ============================================================
 // Live Cue Board — local-first cue soundboard (no build step)
 // ------------------------------------------------------------
@@ -41,7 +43,16 @@ function fmtSec(sec) {
   if (sec == null) return "";
   return (Number.isInteger(sec) ? sec : sec.toFixed(1)) + "s";
 }
-// Show timecode HH:MM:SS:FF at 30 fps, same as the hosted app.
+function fmtCountdown(sec) {
+  var safe = Math.max(0, sec);
+  if (safe >= 60) {
+    var minutes = Math.floor(safe / 60);
+    var seconds = safe - minutes * 60;
+    return minutes + ":" + seconds.toFixed(1).padStart(4, "0");
+  }
+  return safe.toFixed(1) + "s";
+}
+// Show timecode HH:MM:SS:FF at 30 fps.
 function fmtTimecode(ms) {
   var safe = Math.max(0, Math.floor(ms));
   var frames = Math.floor((safe % 1000) / (1000 / 30));
@@ -104,18 +115,47 @@ function configSettings() {
     fontScale: typeof c.fontScale === "number" ? c.fontScale : 1,
     appZoom: typeof c.appZoom === "number" ? c.appZoom : 1,
     spaceGo: sc.spaceGo !== false,
+    preloadSounds: c.preloadSounds !== false,
     autoLockOnShow: !!sm.autoLockOnShow,
     autoScrollStandby: sm.autoScrollStandby !== false,
     confirmDeleteCue: !!sm.confirmDeleteCue,
   };
 }
 
+// Fill in fields older saved states may not have, so every cue and
+// sound carries the full set (countdown, fades, notes) everywhere.
+function normalizeCue(cue) {
+  if (cue.note == null) cue.note = "";
+  if (cue.waitSec === undefined) cue.waitSec = null;
+  if (cue.volume === undefined) cue.volume = null;
+  cue.loop = !!cue.loop;
+  if (!cue.followMode) cue.followMode = "manual";
+  if (typeof cue.followWaitSec !== "number") cue.followWaitSec = 3;
+  if (typeof cue.fadeSec !== "number") cue.fadeSec = 2;
+  if (typeof cue.fadeToVolume !== "number") cue.fadeToVolume = 0;
+  cue.countdownEnabled = !!cue.countdownEnabled;
+  if (typeof cue.countdownSec !== "number") cue.countdownSec = 10;
+  cue.countdownAutoRun = !!cue.countdownAutoRun;
+  if (typeof cue.fadeInSec !== "number") cue.fadeInSec = 0;
+  if (typeof cue.fadeOutSec !== "number") cue.fadeOutSec = 0;
+  return cue;
+}
+function normalizeSound(sound) {
+  if (sound.note == null) sound.note = "";
+  if (typeof sound.volume !== "number") sound.volume = 1;
+  if (sound.hotkey === undefined) sound.hotkey = null;
+  if (sound.pageId === undefined) sound.pageId = null;
+  return sound;
+}
 function normalizeState(candidate) {
   if (!candidate || !Array.isArray(candidate.shows)) return null;
   var normalized = candidate;
   if (!Array.isArray(normalized.pages)) normalized.pages = [];
   if (!Array.isArray(normalized.sounds)) normalized.sounds = [];
   if (!Array.isArray(normalized.cues)) normalized.cues = [];
+  if (!Array.isArray(normalized.logEntries)) normalized.logEntries = [];
+  normalized.sounds.forEach(normalizeSound);
+  normalized.cues.forEach(normalizeCue);
   if (!normalized.standbyByShow || typeof normalized.standbyByShow !== "object") {
     normalized.standbyByShow = {};
   }
@@ -131,6 +171,7 @@ function defaultState() {
     pages: [],
     sounds: [],
     cues: [],
+    logEntries: [],
     selectedShowId: null,
     settings: configSettings(),
     locked: false,
@@ -172,6 +213,40 @@ function soundById(id) {
   return state.sounds.find(function (s) { return s.id === id; }) || null;
 }
 
+// ---------- show log ----------
+// Timestamped production log per show: GO, auto-run, undo, stop,
+// reset, and operator notes. Saved with the show in app-state.
+function logEntries() {
+  var s = show();
+  if (!s) return [];
+  return state.logEntries
+    .filter(function (entry) { return entry.showId === s.id; })
+    .sort(function (a, b) { return b.occurredAt - a.occurredAt; });
+}
+function addLog(kind, message, options) {
+  var s = show();
+  if (!s) return;
+  var opts = options || {};
+  var occurredAt = Date.now();
+  state.logEntries.push({
+    id: uid("log"),
+    showId: s.id,
+    kind: kind,
+    message: message,
+    cueNumber: opts.cue ? opts.cue.number : null,
+    cueTitle: opts.cue ? opts.cue.title : null,
+    note: opts.note || "",
+    timecodeMs: opts.timecodeMs === undefined
+      ? Math.round(timecodeMsAt(occurredAt)) : opts.timecodeMs,
+    occurredAt: occurredAt,
+  });
+  // Keep the saved state bounded; a show log is not an archive.
+  if (state.logEntries.length > 2000) {
+    state.logEntries = state.logEntries.slice(-2000);
+  }
+  save();
+}
+
 // ---------- runtime (not saved) ----------
 var view = state.settings.defaultView || "show";
 var setupTab = "cues";
@@ -191,8 +266,13 @@ var instances = new Map(); // key -> {el, src, soundId, cueId, title, level, fad
 var pendingFollow = [];
 var activeWait = null;
 var pendingAuto = null;
+var cueCountdown = null; // {cueId, endsAt, totalSec, autoRun, due}
 var finished = false;
 var localUrls = new Map(); // localKey -> object URL
+var fileUrls = new Map(); // sounds/ path -> object URL from the app folder
+var preloadedUrls = new Map(); // sound id -> object URL (remote sounds)
+var renameTarget = null; // {kind: "show"|"page", id} inline rename
+var logError = null;
 var missingLocal = new Set(); // sound ids not on this device
 var storageInfo = null;
 var online = navigator.onLine;
@@ -259,7 +339,8 @@ function sourceLabel(sound) {
   return sound.sourceType === "file" ? "in sounds folder"
     : sound.sourceType === "local" ? "browser storage — connect folder to move it"
     : sound.sourceType === "github" ? "GitHub"
-    : sound.sourceType === "project" ? "project file" : "uploaded";
+    : sound.sourceType === "project" ? "project file"
+    : preloadedUrls.has(sound.id) ? "uploaded · preloaded" : "uploaded";
 }
 function soundMeta(sound) {
   return [fmtDuration(sound.durationSec), fmtFileSize(sound.fileSize),
@@ -273,10 +354,13 @@ function isMobileLayout() {
 function offlineCounts() {
   var ready = 0, total = 0, github = 0;
   state.sounds.forEach(function (s) {
-    if (s.sourceType === "github") { github++; return; }
+    if (s.sourceType === "github" && !preloadedUrls.has(s.id)) {
+      github++; return;
+    }
     total++;
     if (s.sourceType === "project" || s.sourceType === "file") ready++;
     else if (s.sourceType === "local" && !missingLocal.has(s.id)) ready++;
+    else if (preloadedUrls.has(s.id)) ready++;
   });
   return { ready: ready, total: total, github: github };
 }
@@ -304,11 +388,56 @@ function soundSrc(sound) {
   if (sound.sourceType === "local") return localUrls.get(sound.localKey) || null;
   if (sound.sourceType === "project" || sound.sourceType === "file") {
     var path = soundFilePath(sound);
-    return path
-      ? "sounds/" + path.split("/").map(encodeURIComponent).join("/")
-      : null;
+    if (!path) return null;
+    // Prefer bytes read from the connected app folder: that plays
+    // everywhere, including the hosted page where a relative
+    // sounds/ path does not exist. Without a folder, the relative
+    // path plays from file:// and from a served copy of the folder.
+    return fileUrls.get(path) ||
+      "sounds/" + path.split("/").map(encodeURIComponent).join("/");
   }
-  return sound.sourceUrl || null;
+  return preloadedUrls.get(sound.id) || sound.sourceUrl || null;
+}
+// Read folder sounds into memory once the app folder is connected,
+// so playback never depends on how the page itself was served.
+function resolveFolderSounds() {
+  if (!folderReady()) return Promise.resolve(false);
+  var jobs = [];
+  state.sounds.forEach(function (sound) {
+    if (sound.sourceType !== "file" && sound.sourceType !== "project") return;
+    var path = soundFilePath(sound);
+    if (!path || fileUrls.has(path)) return;
+    jobs.push(window.LCBStorage.getAudioFile(path).then(function (file) {
+      if (file) {
+        fileUrls.set(path, URL.createObjectURL(file));
+        missingLocal.delete(sound.id);
+      } else if (!missingLocal.has(sound.id)) {
+        missingLocal.add(sound.id);
+      }
+    }));
+  });
+  return Promise.all(jobs).then(function () { render(); return true; });
+}
+// Remote (uploaded / legacy linked) sounds preload into memory when
+// the setting is on, so losing Wi-Fi mid-show does not stop them.
+function preloadRemoteSounds() {
+  if (!state.settings.preloadSounds) {
+    preloadedUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+    preloadedUrls.clear();
+    return;
+  }
+  state.sounds.forEach(function (sound) {
+    if ((sound.sourceType !== "upload" && sound.sourceType !== "github") ||
+        !sound.sourceUrl || preloadedUrls.has(sound.id)) return;
+    fetch(sound.sourceUrl).then(function (res) {
+      return res.ok ? res.blob() : null;
+    }).then(function (blob) {
+      if (blob) {
+        preloadedUrls.set(sound.id, URL.createObjectURL(blob));
+        render();
+      }
+    }).catch(function () { /* streaming fallback still plays */ });
+  });
 }
 
 // ---------- app-folder sync ----------
@@ -325,6 +454,7 @@ function applyFolderState(record) {
   missingLocal = new Set();
   if (typeof clearShowRuntime === "function") clearShowRuntime();
   resolveLocalSounds();
+  preloadRemoteSounds();
   return true;
 }
 function migrateLocalSoundsToFolder() {
@@ -383,6 +513,7 @@ function syncFolderState() {
   }).then(function (ok) {
     folderSyncing = false;
     render();
+    if (ok) resolveFolderSounds();
     return ok;
   });
 }

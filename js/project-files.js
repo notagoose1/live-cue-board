@@ -8,8 +8,13 @@
 // state still loads from settings/app-state.js (a script), audio plays
 // from sounds/, and a connected app folder is re-read on Rescan.
 function canReadProjectFiles() {
+  // The manifest link only exists when this folder itself is served
+  // (GitHub Pages, a local server, an installed PWA). On the hosted
+  // page these same files run without it, and the app folder on
+  // disk is the store instead of relative project files.
   return typeof fetch === "function" &&
-    (location.protocol === "http:" || location.protocol === "https:");
+    (location.protocol === "http:" || location.protocol === "https:") &&
+    !!document.querySelector('link[rel="manifest"]');
 }
 function fetchText(path) {
   return fetch(path + "?v=" + Date.now(), { cache: "no-store" })
@@ -77,7 +82,7 @@ function applyProjectSounds(index) {
         mimeType: window.LCBFiles.mimeForFileName(entry.file) || "audio/mpeg",
         fileName: entry.file.split("/").pop(), durationSec: null,
         volume: typeof entry.volume === "number" ? entry.volume : state.settings.defaultSoundVolume,
-        pageId: pageId, hotkey: entry.hotkey || null,
+        pageId: pageId, hotkey: entry.hotkey || null, note: entry.note || "",
       };
       state.sounds.push(sound);
       chain = chain.then(function () {

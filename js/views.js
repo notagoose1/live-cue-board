@@ -41,7 +41,7 @@ function renderHeader() {
     (offlineReady ? "\u25cf Offline ready" : online ? "\u25cb Online" : "\u25cb Offline") +
     (state.sounds.length
       ? " \u00b7 " + counts.ready + "/" + counts.total + " sounds" +
-        (counts.github ? " \u00b7 " + counts.github + " GitHub" : "")
+        (counts.github ? " \u00b7 " + counts.github + " linked" : "")
       : "") + "</span>";
   // App-folder storage: audio in sounds/, settings in settings/.
   // Chrome needs one folder pick + grant before the app can write there.
@@ -58,8 +58,8 @@ function renderHeader() {
         (folderStatus.name ? "Reconnect folder" : "Choose app folder") + "</button>";
     }
   }
-  // Shows tab + ? help, same as the hosted app: switch, create, or
-  // delete shows from anywhere, and walk through the app step by step.
+  // Shows tab + ? help: switch, create, or delete shows from
+  // anywhere, and walk through the app step by step.
   html += '<span class="shows-wrap">';
   html += '<button type="button" class="shows-btn" data-action="shows-toggle" ' +
     'aria-haspopup="dialog" aria-expanded="' + showsMenuOpen + '" ' +
@@ -95,8 +95,7 @@ function renderHeader() {
   return html;
 }
 
-// Header Shows panel: switch, create, or delete shows from anywhere —
-// the same panel as the hosted app's Shows tab.
+// Header Shows panel: switch, create, or delete shows from anywhere.
 function renderShowsPanel() {
   var current = show();
   var html = '<div id="show-switcher-panel" class="shows-panel" role="dialog" ' +
@@ -151,8 +150,7 @@ function renderShowsPanel() {
   return html + "</div>";
 }
 
-// ? help walkthrough — same steps as the hosted app, worded for what
-// this downloaded version does. Each step opens the part it describes.
+// ? help walkthrough. Each step opens the part it describes.
 var HELP_STEPS = [
   { title: "Start here", points: [
     "Show runs the cues. Soundboard plays audio tiles. Setup builds everything. Settings changes how the app works.",
@@ -171,10 +169,11 @@ var HELP_STEPS = [
     "Choose or drag in files from this device. Each file is copied into the sounds folder on disk.",
     "MP4/MOV files work too — only their audio track plays, with no video shown.",
   ], view: "setup", setupTab: "sounds", action: "add-sounds", actionLabel: "Add audio files" },
-  { title: "Library and pages", points: [
+  { title: "Library, pages, and notes", points: [
     "Setup → Sounds & pages lists every sound. Tap play to preview it.",
-    "Use + Cue to put it into the current show. The cogwheel sets name, level, page, trigger key, and file source.",
+    "Use + Cue to put it into the current show. The cogwheel sets name, note, level, page, trigger key, and file source.",
     "Pages group tiles by skit, act, or event.",
+    "In Show, Notes for the standby cue holds the cue note and the sound note — the line to listen for, level warnings, anything.",
   ], view: "setup", setupTab: "sounds" },
   { title: "Soundboard tiles", points: [
     "Tap a tile to play it. Tap it again to stop it.",
@@ -196,19 +195,32 @@ var HELP_STEPS = [
     "Wait pauses. Manual hold stops until GO. Fade turns an earlier sound cue up or down. Stop and Pause target an earlier cue.",
     "Loop keeps audio playing until stopped.",
   ], view: "setup", setupTab: "cues" },
-  { title: "What happens next", points: [
+  { title: "Fade editor", points: [
+    "Sound cues can fade in when GO fires them, and fade out so the fade lands at the end of the sound.",
+    "Set fade in / fade out seconds in the cue inspector. Set 0 for no fade.",
+    "A separate Fade cue turns an earlier playing cue up or down over its fade time.",
+  ], view: "setup", setupTab: "cues" },
+  { title: "Automation without code", points: [
     "After this cue: the next cue waits for GO, fires now, fires when this one ends, or fires after a timed pause.",
     "Waiting for GO is safest. Fires now is auto-continue. When this ends is auto-follow.",
+    "The inspector has plain-language recipes — Manual only, Next when this ends, Next right away, Countdown then auto-run. No scripting language and no MIDI, just plain choices.",
     "A looping cue never finishes, so do not pair Loop with “when this ends”.",
+  ], view: "setup", setupTab: "cues" },
+  { title: "Optional countdown", points: [
+    "A cue can have its own countdown. It is off by default.",
+    "When that cue becomes next/standby, the countdown shows when it should run in the Show panel and bottom console.",
+    "Auto-run is a separate switch: at zero the cue fires by itself, or it shows DUE and waits for GO.",
   ], view: "setup", setupTab: "cues" },
   { title: "Run the show", points: [
     "In Show, NEXT · STANDBY is the clear next cue. Press GO or Spacebar to fire it.",
     "Timecode starts on the first GO and can be paused/started. Reset TC zeroes just the clock; Reset also puts standby back on cue one.",
     "Tap a sound cue to play or stop it by hand. ◎ puts standby on that cue.",
   ], view: "show" },
-  { title: "Undo GO", points: [
+  { title: "Undo GO and show log", points: [
     "After a GO, Undo GO appears in the bottom console away from GO/STOP. It puts standby back and stops what that GO started.",
     "Enter in Show undoes the last GO when available — hit it right away if a cue starts by accident. Ctrl/⌘+Z in Show does the same.",
+    "The show log timestamps GO presses, auto-runs, undo, stop, reset, and your own notes. Export it as text after the show.",
+    "Now playing lists what is sounding, with pause, fade, and stop for each one.",
   ], view: "show" },
   { title: "Stop, volume, and lock", points: [
     "STOP, Backspace, or Escape stops all audio right away.",
@@ -218,8 +230,9 @@ var HELP_STEPS = [
   ], view: "show" },
   { title: "Settings, backup, and files", points: [
     "Settings has theme, layout, font/app size, default view, levels, shortcuts, and lock choices.",
-    "With the app folder connected, settings, shows, and cues save to settings/app-state.js and audio saves in sounds/. Copy the whole folder to back up or move devices.",
-    "Export a show file before big changes. Import loads a .cueboard.json show file; missing audio files may need re-linking.",
+    "With the app folder connected, settings, shows, cues, notes, and the log save to settings/app-state.js and audio saves in sounds/. Copy the whole folder to back up or move devices.",
+    "Export a show file before big changes. Import loads a .cueboard.json show file, including notes, countdowns, fades, and the log; missing audio files may need re-linking.",
+    "Settings can also download the whole app as live-cue-board.zip — the same files, for a computer with no install.",
   ], view: "settings" },
 ];
 
@@ -295,6 +308,12 @@ function renderCueRow(cue, index, context) {
   if (cue.kind === "sound") {
     var level = cue.volume != null ? cue.volume : sound ? sound.volume : 1;
     html += " · level " + Math.round(level * 100) + "%" + (cue.loop ? " · loops" : "");
+    if (cue.fadeInSec > 0) html += " · fade in " + fmtSec(cue.fadeInSec);
+    if (cue.fadeOutSec > 0) html += " · fade out " + fmtSec(cue.fadeOutSec);
+  }
+  if (cue.countdownEnabled) {
+    html += " · countdown " + fmtSec(cue.countdownSec) +
+      (cue.countdownAutoRun ? " auto" : "");
   }
   if (cue.kind === "fade") html += " · " + fmtSec(cue.fadeSec) + " to " + Math.round(cue.fadeToVolume * 100) + "%";
   if (cue.note) html += " · " + esc(cue.note);
@@ -317,6 +336,130 @@ function renderCueRow(cue, index, context) {
   return html + "</li>";
 }
 
+// Notes for the standby cue: cue note + sound note, saved with
+// the show. Locked shows can read them but not edit.
+function renderStandbyNotes(cue) {
+  var sound = cue.kind === "sound" ? soundById(cue.soundId) : null;
+  var hasNotes = !!(cue.note.trim() || (sound && sound.note.trim()));
+  if (state.locked && !hasNotes) return "";
+  var html = '<details id="standby-notes" class="notes-panel"' +
+    (hasNotes ? " open" : "") + ">" +
+    '<summary><span aria-hidden="true">✎</span> Notes for cue ' +
+    esc(cue.number) +
+    (hasNotes ? ' <span class="notes-dot" aria-hidden="true"></span>' : "") +
+    '<span class="notes-saved">' +
+    (state.locked ? "saved with show" : "saved with show") +
+    "</span></summary>";
+  html += '<label class="field">Cue note' +
+    '<textarea id="standby-cue-note" rows="2" maxlength="300" ' +
+    'aria-label="Note for cue ' + esc(cue.number) + '" ' +
+    'placeholder="Line to listen for, blocking, warning…"' +
+    (state.locked ? " disabled" : "") + ">" + esc(cue.note) +
+    "</textarea></label>";
+  if (sound) {
+    html += '<label class="field">Sound note · ' + esc(sound.title) +
+      '<textarea id="standby-sound-note" rows="2" maxlength="500" ' +
+      'aria-label="Note for ' + esc(sound.title) + '" ' +
+      'placeholder="Level, source, playback warning…"' +
+      (state.locked ? " disabled" : "") + ">" + esc(sound.note) +
+      "</textarea></label>";
+  }
+  if (!state.locked) {
+    html += '<button type="button" class="pill accent" ' +
+      'data-action="save-standby-notes" data-id="' + esc(cue.id) +
+      '">Save notes</button>';
+  }
+  return html + "</details>";
+}
+
+function renderNowPlaying() {
+  if (!instances.size) return "";
+  var html = '<div class="now-playing"><p class="now-playing-label">' +
+    "NOW PLAYING</p><ul class=\"plain\">";
+  instances.forEach(function (inst, key) {
+    var paused = inst.el.paused;
+    html += '<li class="now-row"><span aria-hidden="true">♫</span>' +
+      '<span class="grow now-title">' + esc(inst.title) +
+      (inst.el.loop ? ' <span class="dim" aria-label="looping">↻</span>' : "") +
+      '</span><span class="mono small dim" data-elapsed="' + esc(key) + '">' +
+      fmtDuration(inst.el.currentTime) +
+      (isFinite(inst.el.duration) && inst.el.duration > 0
+        ? " / " + fmtDuration(inst.el.duration) : "") + "</span>" +
+      '<button type="button" class="icon-btn" data-action="instance-pause" ' +
+      'data-id="' + esc(key) + '" aria-label="' +
+      esc((paused ? "Resume " : "Pause ") + inst.title) + '">' +
+      (paused ? "▶" : "❚❚") + "</button>" +
+      '<button type="button" class="pill" data-action="instance-fade" ' +
+      'data-id="' + esc(key) + '" aria-label="Fade out ' +
+      esc(inst.title) + '">Fade</button>' +
+      '<button type="button" class="pill danger" data-action="instance-stop" ' +
+      'data-id="' + esc(key) + '" aria-label="Stop ' +
+      esc(inst.title) + '">Stop</button></li>';
+  });
+  return html + "</ul></div>";
+}
+
+function fmtLogTime(occurredAt) {
+  return new Date(occurredAt).toLocaleTimeString([], {
+    hour12: false, hour: "2-digit", minute: "2-digit",
+    second: "2-digit", fractionalSecondDigits: 3,
+  });
+}
+function renderShowLog() {
+  var s = show();
+  if (!s) return "";
+  var entries = logEntries();
+  var latest = entries[0];
+  var html = '<details id="show-log" class="log-panel"><summary>' +
+    '<span aria-hidden="true">☰</span> Show log ' +
+    '<span class="mono small dim">' + entries.length +
+    (entries.length === 1 ? " entry" : " entries") +
+    (latest ? " · last " +
+      new Date(latest.occurredAt).toLocaleTimeString([], { hour12: false })
+      : "") + "</span></summary>";
+  html += '<form class="row" data-form="log-note" style="margin-top:0.75rem">' +
+    '<input type="text" id="log-note" class="text grow" maxlength="1000" ' +
+    'aria-label="Add a timestamped log note" ' +
+    'placeholder="Add a timestamped note…">' +
+    '<button type="submit" class="pill standby">Add note</button></form>';
+  if (logError) html += '<p class="error" role="alert">' + esc(logError) + "</p>";
+  if (!entries.length) {
+    html += '<p class="small dim">GO presses, auto-runs, undo, stop, ' +
+      "reset, and notes will be timestamped here.</p>";
+  } else {
+    html += '<ol class="log-list">';
+    entries.forEach(function (entry) {
+      html += '<li class="log-row"><div class="row" style="gap:0.4rem">' +
+        '<span class="mono small dim">' + fmtLogTime(entry.occurredAt) + "</span>" +
+        (entry.timecodeMs != null
+          ? '<span class="mono small dim">TC ' + fmtTimecode(entry.timecodeMs) + "</span>"
+          : "") +
+        '<span class="log-kind">' + esc(String(entry.kind).toUpperCase()) +
+        "</span></div>" +
+        '<p class="log-message">' + esc(entry.message) + "</p>" +
+        (entry.note
+          ? '<p class="small dim" style="white-space:pre-wrap">' +
+            esc(entry.note) + "</p>"
+          : "") + "</li>";
+    });
+    html += "</ol>";
+  }
+  html += '<div class="row" style="margin-top:0.75rem">' +
+    '<button type="button" class="pill" data-action="export-log"' +
+    (entries.length ? "" : " disabled") + ">⬇ Export log</button>";
+  if (!state.locked) {
+    if (confirmAction === "clear-log") {
+      html += '<button type="button" class="pill danger-solid" ' +
+        'data-action="confirm-clear-log">Clear log?</button>' +
+        '<button type="button" class="pill" data-action="keep-log">Keep</button>';
+    } else {
+      html += '<button type="button" class="pill" data-action="clear-log"' +
+        (entries.length ? "" : " disabled") + ">Clear log</button>";
+    }
+  }
+  return html + "</div></details>";
+}
+
 function renderShow() {
   var list = cues();
   var sCue = list.find(function (c) { return c.id === standbyId(); });
@@ -326,7 +469,7 @@ function renderShow() {
   var html = '<div class="show-grid">';
 
   // Cue-control panel: timecode, next cue, hold/countdown state,
-  // reset + lock — same console panel as the hosted app.
+  // notes, now playing, show log, reset + lock.
   html += '<section class="cue-panel" aria-label="Cue control">';
   html += '<div class="tc-row"><span class="tc-label">TIMECODE</span>' +
     '<span class="tc-value" data-timecode aria-label="Show timecode">' +
@@ -365,19 +508,28 @@ function renderShow() {
         : "Last cue in this show") + "</p>";
   }
   html += "</div>";
-  if (activeWait || pendingAuto) {
+  if (sCue && !finished) html += renderStandbyNotes(sCue);
+  if (activeWait || pendingAuto || cueCountdown) {
     var timerCue = list.find(function (c) {
-      return c.id === (activeWait ? activeWait.cueId : pendingAuto.cueId);
+      return c.id === (activeWait ? activeWait.cueId
+        : pendingAuto ? pendingAuto.cueId : cueCountdown.cueId);
     });
-    var timer = activeWait || pendingAuto;
-    var remainSec = Math.max(0, (timer.endsAt - Date.now()) / 1000);
+    var timer = activeWait || pendingAuto || cueCountdown;
+    var remainSec = cueCountdown && cueCountdown.due && timer === cueCountdown
+      ? 0 : Math.max(0, (timer.endsAt - Date.now()) / 1000);
+    var timerLabel = activeWait
+      ? "Wait cue " + (timerCue ? timerCue.number : "") + " ends in"
+      : pendingAuto
+        ? "Cue " + (timerCue ? timerCue.number : "") + " fires on its own"
+        : cueCountdown.due
+          ? "Cue " + (timerCue ? timerCue.number : "") + " due — press GO"
+          : cueCountdown.autoRun
+            ? "Cue " + (timerCue ? timerCue.number : "") + " auto-runs in"
+            : "Cue " + (timerCue ? timerCue.number : "") + " should run in";
     html += '<div class="countdown-box"><div class="countdown-head">' +
-      '<span class="countdown-label">◷ ' +
-      esc(activeWait
-        ? "Wait cue " + (timerCue ? timerCue.number : "")
-        : "Cue " + (timerCue ? timerCue.number : "") + " fires on its own") +
+      '<span class="countdown-label">◷ ' + esc(timerLabel) +
       '</span><span class="countdown-value" data-countdown>' +
-      remainSec.toFixed(1) + 's</span></div>' +
+      fmtCountdown(remainSec) + "</span></div>" +
       '<div class="countdown-bar" role="progressbar" aria-label="Time remaining">' +
       '<span data-countdown-bar style="width:' +
       (timer.totalSec > 0 ? Math.min(100, remainSec / timer.totalSec * 100) : 0) +
@@ -403,7 +555,10 @@ function renderShow() {
     html += '<button type="button" class="panel-btn" data-action="lock-show">🔓 Lock show</button>';
   }
   html += '<p class="shortcut-line">SPACE = GO · ⏎ ENTER = undo GO · ⌫ = stop all</p>';
-  html += "</div></section>";
+  html += "</div>";
+  html += renderNowPlaying();
+  html += renderShowLog();
+  html += "</section>";
 
   // Cue list column.
   html += '<section aria-label="Cue list">';
@@ -432,6 +587,10 @@ function renderShow() {
   else if (activeWait) goSub = 'Skip the rest of the wait · <span data-countdown></span>';
   else if (finished || !sCue) goSub = "End of the cue list — reset to run it again";
   else if (pendingAuto) goSub = "Fire cue " + esc(sCue.number) + " “" + esc(sCue.title) + '” now · <span data-countdown></span>';
+  else if (cueCountdown && cueCountdown.cueId === sCue.id && cueCountdown.due) goSub = "Cue " + esc(sCue.number) + " “" + esc(sCue.title) + "” is due";
+  else if (cueCountdown && cueCountdown.cueId === sCue.id) goSub = cueCountdown.autoRun
+    ? "Fire cue " + esc(sCue.number) + " now, or let the countdown auto-run it"
+    : "Fire cue " + esc(sCue.number) + " now, or wait for its countdown";
   else if (sCue.kind === "manual" && nextCue) goSub = "Clear hold · cue " + esc(nextCue.number) + " “" + esc(nextCue.title) + "”";
   else goSub = "Fire cue " + esc(sCue.number) + " “" + esc(sCue.title) + "”";
   var goDisabled = !show() || !list.length || finished || !sCue;
@@ -450,12 +609,13 @@ function renderShow() {
         : "");
   }
   html += "</p>";
-  if (activeWait || pendingAuto) {
-    var pillTimer = activeWait || pendingAuto;
+  if (activeWait || pendingAuto || cueCountdown) {
+    var pillTimer = activeWait || pendingAuto || cueCountdown;
     html += '<span class="countdown-pill" aria-label="Countdown time remaining">◷ ' +
       '<span data-countdown>' +
-      Math.max(0, (pillTimer.endsAt - Date.now()) / 1000).toFixed(1) +
-      "s</span></span>";
+      fmtCountdown(cueCountdown && cueCountdown.due && pillTimer === cueCountdown
+        ? 0 : Math.max(0, (pillTimer.endsAt - Date.now()) / 1000)) +
+      "</span></span>";
   }
   html += '<span class="console-tc" aria-label="Timecode">TC <span data-timecode>' +
     fmtTimecode(tcMs) + "</span></span>";
@@ -542,13 +702,40 @@ function renderSetup() {
         '<button type="button" class="pill accent" data-action="create-show">Create show</button></div>';
       return html;
     }
-    html += '<div class="row" style="padding-bottom:0.75rem">' +
-      '<span class="small dim">Add cue:</span>';
-    ["sound", "wait", "manual", "fade", "stop", "pause"].forEach(function (kind) {
-      html += '<button type="button" class="pill" data-action="add-cue" data-id="' + kind +
-        '">+ ' + kindLabel(kind) + "</button>";
+    html += '<div class="card"><div class="row"><div class="grow">' +
+      "<h2>Add a cue</h2>" +
+      '<p class="small dim" style="margin:0">Cues run top to bottom. ' +
+      "Pick audio from the board, or add a file from this computer and " +
+      "cue it in the same step. MP4/MOV files play their audio track only.</p></div>" +
+      '<button type="button" class="pill" data-action="renumber" ' +
+      'title="Renumber cues 1, 2, 3 in list order">Renumber 1, 2, 3…</button></div>';
+    html += '<div class="row" style="align-items:flex-end;margin-top:0.5rem">' +
+      '<label class="field grow" style="margin:0">From the soundboard' +
+      '<select id="new-cue-sound" aria-label="Sound for new cue"' +
+      (state.sounds.length ? "" : " disabled") + ">" +
+      (state.sounds.length ? "" : '<option value="">No sounds on the board yet</option>') +
+      state.sounds.map(function (s) {
+        return '<option value="' + esc(s.id) + '">' + esc(s.title) + "</option>";
+      }).join("") + "</select></label>" +
+      '<button type="button" class="pill accent" data-action="add-audio-cue"' +
+      (state.sounds.length ? "" : " disabled") + ">+ Add audio cue</button>" +
+      '<label class="pill standby" style="display:inline-block">⬆ Add file &amp; cue' +
+      '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.caf,.mp4,.m4v,.mov" ' +
+      'data-action-change="add-file-cue" style="display:none" ' +
+      'aria-label="Choose an audio file to add as a cue"></label></div>';
+    html += '<p class="small" style="font-weight:900;margin:1rem 0 0.5rem">Or add a control cue</p>' +
+      '<div class="control-cues">';
+    [["wait", "Wait", "Pause for a set time"],
+     ["manual", "Manual hold", "Stop here until GO"],
+     ["fade", "Fade", "Turn audio up or down"],
+     ["stop", "Stop", "Stop a cue or everything"],
+     ["pause", "Pause", "Pause or resume a cue"]].forEach(function (o) {
+      html += '<button type="button" class="control-cue" data-action="add-cue" ' +
+        'data-id="' + o[0] + '" aria-label="Add ' + o[1] + " cue — " + o[2] + '">' +
+        "<b>" + kindGlyph(o[0]) + " " + o[1] + "</b>" +
+        '<span class="small dim">' + o[2] + "</span></button>";
     });
-    html += '<button type="button" class="pill" data-action="renumber">Renumber 1, 2, 3…</button></div>';
+    html += "</div></div>";
     var list = cues();
     if (!list.length) {
       html += '<div class="empty"><b>No cues yet</b><p>Add sounds with the + button, then add sound cues here.</p></div>';
@@ -580,6 +767,7 @@ function renderSetup() {
           esc(soundMeta(sound)) + " · level " + Math.round(sound.volume * 100) + "% · " +
           esc((state.pages.find(function (p) { return p.id === sound.pageId; }) || {}).name || "No page") +
           (sound.hotkey ? " · key " + esc(sound.hotkey) : "") +
+          (sound.note ? " · has note" : "") +
           (missingLocal.has(sound.id) ? " · NOT ON THIS DEVICE" : "") + "</span></span>" +
           '<button type="button" class="icon-btn" data-action="sound-up" data-id="' + esc(sound.id) + '" aria-label="Move ' + esc(sound.title) + ' earlier"' + (index === 0 ? " disabled" : "") + ">↑</button>" +
           '<button type="button" class="icon-btn" data-action="sound-down" data-id="' + esc(sound.id) + '" aria-label="Move ' + esc(sound.title) + ' later"' + (index === state.sounds.length - 1 ? " disabled" : "") + ">↓</button>" +
@@ -592,6 +780,18 @@ function renderSetup() {
     html += '</div><div class="card"><h2>Soundboard pages</h2>' +
       '<p class="small dim">Group tiles into pages — one per skit, act, or event.</p><ul class="plain">';
     state.pages.forEach(function (page) {
+      if (renameTarget && renameTarget.kind === "page" &&
+          renameTarget.id === page.id) {
+        html += '<li class="sound-row"><form class="row grow" data-form="rename-page" data-id="' +
+          esc(page.id) + '">' +
+          '<input type="text" id="rename-input" class="text grow" maxlength="60" ' +
+          'aria-label="New name for page ' + esc(page.name) + '" value="' +
+          esc(page.name) + '">' +
+          '<button type="submit" class="pill accent">Save</button>' +
+          '<button type="button" class="pill" data-action="cancel-rename">Cancel</button>' +
+          "</form></li>";
+        return;
+      }
       html += '<li class="sound-row"><span class="grow"><b>' + esc(page.name) +
         '</b> <span class="mono small dim">' +
         state.sounds.filter(function (s) { return s.pageId === page.id; }).length +
@@ -611,6 +811,18 @@ function renderSetup() {
     "corner to switch, create, or delete shows from anywhere.</p>" +
     '<ul class="plain">';
   state.shows.forEach(function (s) {
+    if (renameTarget && renameTarget.kind === "show" &&
+        renameTarget.id === s.id) {
+      html += '<li class="sound-row"><form class="row grow" data-form="rename-show" data-id="' +
+        esc(s.id) + '">' +
+        '<input type="text" id="rename-input" class="text grow" maxlength="80" ' +
+        'aria-label="New name for show ' + esc(s.name) + '" value="' +
+        esc(s.name) + '">' +
+        '<button type="submit" class="pill accent">Save</button>' +
+        '<button type="button" class="pill" data-action="cancel-rename">Cancel</button>' +
+        "</form></li>";
+      return;
+    }
     html += '<li class="sound-row"><span class="grow"><b>' + esc(s.name) + "</b>" +
       (s.projectFile ? ' <span class="mono small dim">cue-lists/' + esc(s.projectFile) + "</span>" : "") +
       ' <span class="mono small dim">' +
@@ -634,61 +846,226 @@ function renderSetup() {
   return html;
 }
 
+// Unsaved inspector edits are drafted on this device, so closing
+// the tab mid-edit does not lose them.
+function cueDraftKey(cueId) {
+  return "live-cue-board-cue-draft-" + cueId;
+}
+function readCueDraft(cueId) {
+  try {
+    var raw = localStorage.getItem(cueDraftKey(cueId));
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function clearCueDraft(cueId) {
+  try { localStorage.removeItem(cueDraftKey(cueId)); } catch (e) {}
+}
+
 function renderCueInspector(cue) {
   var list = cues();
-  var html = '<div class="card" style="margin-top:1rem"><h2>Cue ' + esc(cue.number) +
-    " · " + kindLabel(cue.kind) + "</h2>";
-  html += '<label class="field">Number<input type="text" id="cue-number" value="' + esc(cue.number) + '"></label>';
-  html += '<label class="field">Title<input type="text" id="cue-title" value="' + esc(cue.title) + '"></label>';
-  html += '<label class="field">Note<input type="text" id="cue-note" value="' + esc(cue.note) + '"></label>';
-  if (cue.kind === "sound") {
-    html += '<label class="field">Sound<select id="cue-sound">';
-    html += '<option value="">No sound</option>';
+  var draft = readCueDraft(cue.id);
+  var f = Object.assign({}, cue, draft || {});
+  normalizeCue(f);
+  var sound = soundById(f.soundId);
+  var targetCue = list.find(function (c) { return c.id === f.targetCueId; });
+  var what = f.kind === "sound"
+    ? "plays “" + (sound ? sound.title : "—") + "”"
+    : f.kind === "wait" ? "waits " + fmtSec(f.waitSec || 0)
+    : f.kind === "manual" ? "holds here until GO"
+    : f.kind === "fade"
+      ? "fades cue " + (targetCue ? targetCue.number : "—") + " to " +
+        Math.round(f.fadeToVolume * 100) + "% over " + fmtSec(f.fadeSec)
+      : f.kind === "stop"
+        ? (targetCue ? "stops cue " + targetCue.number : "stops everything")
+        : "pauses/resumes cue " + (targetCue ? targetCue.number : "—");
+  var summary = "Cue " + (f.number || "—") + " " + what + "." +
+    (f.kind === "sound" && (f.fadeInSec > 0 || f.fadeOutSec > 0)
+      ? " Fade in " + fmtSec(f.fadeInSec) +
+        ", fade out " + fmtSec(f.fadeOutSec) + "." : "") +
+    (f.countdownEnabled
+      ? " Countdown " + fmtSec(f.countdownSec) +
+        (f.countdownAutoRun ? ", then auto-runs" : ", then waits for GO") + "."
+      : "") +
+    " " + (f.followMode === "manual" ? "Next cue waits for GO."
+      : f.followMode === "continue" ? "Next cue fires right away."
+      : f.followMode === "follow" ? "Next cue fires when this finishes."
+      : "Next cue fires after " + fmtSec(f.followWaitSec) + ".");
+
+  var html = '<div class="card" style="margin-top:1rem" aria-label="Set up cue ' +
+    esc(cue.number) + '"><h2>' + kindGlyph(cue.kind) + " Set up cue " +
+    esc(cue.number) + " · " + kindLabel(cue.kind) +
+    (draft ? ' <span class="mono small" style="color:var(--standby-ink)">● UNSAVED</span>' : "") +
+    "</h2>";
+  if (draft) {
+    html += '<p class="small" style="background:var(--surface-2);border-radius:0.5rem;padding:0.5rem 0.75rem;font-weight:700;color:var(--standby-ink)">' +
+      "Recovered unsaved edits from last time. Save to keep them.</p>";
+  }
+  html += '<p class="small" style="background:var(--surface-2);border-radius:0.5rem;padding:0.6rem 0.75rem;font-weight:700">' +
+    esc(summary) + "</p>";
+
+  html += '<h3 class="inspector-step"><span>1</span> Name it</h3>';
+  html += '<div class="row" style="align-items:flex-start">' +
+    '<label class="field" style="width:6rem;margin:0">Number' +
+    '<input type="text" id="cue-number" maxlength="12" aria-label="Cue number" value="' +
+    esc(f.number) + '"></label>' +
+    '<label class="field grow" style="margin:0">Name' +
+    '<input type="text" id="cue-title" maxlength="120" aria-label="Cue name" value="' +
+    esc(f.title) + '"></label></div>';
+  html += '<label class="field">Note / line to listen for' +
+    '<input type="text" id="cue-note" maxlength="300" aria-label="Cue note" ' +
+    'placeholder="e.g. On “lights out”" value="' + esc(f.note) + '"></label>';
+
+  html += '<h3 class="inspector-step"><span>2</span> What it does</h3>';
+  if (f.kind === "sound") {
+    html += '<label class="field">Sound<select id="cue-sound" aria-label="Sound for this cue">';
+    html += '<option value="">No sound attached</option>';
     state.sounds.forEach(function (s) {
-      html += '<option value="' + esc(s.id) + '"' + (s.id === cue.soundId ? " selected" : "") +
-        ">" + esc(s.title) + " (" + esc(soundMeta(s)) + ")</option>";
+      html += '<option value="' + esc(s.id) + '"' +
+        (s.id === f.soundId ? " selected" : "") + ">" + esc(s.title) +
+        " (" + esc(soundMeta(s)) + ")</option>";
     });
     html += "</select></label>";
-    var sound = soundById(cue.soundId);
-    var level = cue.volume != null ? cue.volume : sound ? sound.volume : 1;
+    html += '<label class="pill standby" style="display:inline-block">⬆ Add a file from this computer for this cue' +
+      '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.caf,.mp4,.m4v,.mov" ' +
+      'data-action-change="add-file-for-cue" data-id="' + esc(cue.id) +
+      '" style="display:none" aria-label="Choose a file for this cue"></label>';
+    var level = f.volume != null ? f.volume : sound ? sound.volume : 1;
+    html += '<label class="small" style="display:block;margin-top:0.6rem">' +
+      '<input type="checkbox" id="cue-use-sound-level" aria-label="Use the saved level"' +
+      (f.volume == null ? " checked" : "") + "> Use the saved level" +
+      (sound ? " (" + Math.round(sound.volume * 100) + "%)" : "") + "</label>";
     html += '<label class="field">Level <span class="mono" data-cue-level-label>' +
-      Math.round(level * 100) + '%</span><input type="range" min="0" max="100" value="' +
-      Math.round(level * 100) + '" id="cue-volume" data-action-input="cue-volume" style="width:100%"></label>';
-    html += '<label class="small"><input type="checkbox" id="cue-use-sound-level"' +
-      (cue.volume == null ? " checked" : "") + "> Use the sound's saved level</label>";
-    html += '<label class="small" style="display:block;margin-top:0.4rem"><input type="checkbox" id="cue-loop"' +
-      (cue.loop ? " checked" : "") + "> Loop until stopped</label>";
+      Math.round(level * 100) + '%</span>' +
+      '<input type="range" min="0" max="100" value="' + Math.round(level * 100) +
+      '" id="cue-volume" data-action-input="cue-volume" aria-label="Cue level" style="width:100%"></label>';
+    html += '<label class="small" style="display:block"><input type="checkbox" id="cue-loop" aria-label="Loop this cue"' +
+      (f.loop ? " checked" : "") + "> Loop until stopped</label>";
+    if (f.loop && f.followMode === "follow") {
+      html += '<p class="small" style="font-weight:700;color:var(--standby-ink)">' +
+        "A looping cue never finishes, so “when this finishes” will " +
+        "never fire. Pick another option below.</p>";
+    }
+    // Fade editor
+    html += '<div class="fade-editor"><p style="font-weight:900;margin:0">Fade editor</p>' +
+      '<p class="small dim" style="margin:0.25rem 0 0">Fade in when GO fires it. ' +
+      "Fade out lands at the end of the sound. Set 0 for no fade.</p>" +
+      '<div class="fade-visual" aria-hidden="true">' +
+      '<span class="fade-in-shape" style="width:' +
+      Math.min(45, f.fadeInSec * 4) + '%"></span>' +
+      '<span class="fade-mid"></span>' +
+      '<span class="fade-out-shape" style="width:' +
+      Math.min(45, f.fadeOutSec * 4) + '%"></span>' +
+      '<span class="fade-tag" style="left:0.5rem">IN ' + fmtSec(f.fadeInSec) + "</span>" +
+      '<span class="fade-tag" style="right:0.5rem">OUT ' + fmtSec(f.fadeOutSec) + "</span></div>" +
+      '<div class="row" style="align-items:flex-start">' +
+      '<label class="field grow" style="margin:0">Fade in (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-fade-in" aria-label="Fade in seconds" value="' +
+      f.fadeInSec + '">' +
+      '<input type="range" min="0" max="10" step="0.1" value="' +
+      Math.min(10, f.fadeInSec) + '" data-action-input="cue-fade-in-slider" ' +
+      'aria-label="Fade in slider" style="width:100%"></label>' +
+      '<label class="field grow" style="margin:0">Fade out (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-fade-out" aria-label="Fade out seconds" value="' +
+      f.fadeOutSec + '">' +
+      '<input type="range" min="0" max="10" step="0.1" value="' +
+      Math.min(10, f.fadeOutSec) + '" data-action-input="cue-fade-out-slider" ' +
+      'aria-label="Fade out slider" style="width:100%"></label></div></div>';
   }
-  if (cue.kind === "wait") {
-    html += '<label class="field">Wait (seconds)<input type="text" inputmode="decimal" id="cue-wait" value="' +
-      (cue.waitSec || 1) + '"></label>';
+  if (f.kind === "wait") {
+    html += '<label class="field">Pause length (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-wait" aria-label="Wait length in seconds" value="' +
+      (f.waitSec || 1) + '"></label>';
   }
-  if (cue.kind === "fade" || cue.kind === "stop" || cue.kind === "pause") {
-    html += '<label class="field">Target cue<select id="cue-target">';
-    html += '<option value="">' + (cue.kind === "stop" ? "Everything" : "None") + "</option>";
-    list.filter(function (c) { return c.id !== cue.id; }).forEach(function (c) {
-      html += '<option value="' + esc(c.id) + '"' + (c.id === cue.targetCueId ? " selected" : "") +
-        ">Cue " + esc(c.number) + " — " + esc(c.title) + "</option>";
-    });
+  if (f.kind === "manual") {
+    html += '<p class="small dim">The show stops here. Nothing else fires ' +
+      "until you press GO to clear the hold.</p>";
+  }
+  if (f.kind === "fade" || f.kind === "stop" || f.kind === "pause") {
+    html += '<label class="field">Target audio cue<select id="cue-target" aria-label="Target audio cue">';
+    html += '<option value="">' +
+      (f.kind === "stop" ? "Everything playing" : "No target set") + "</option>";
+    list.filter(function (c) { return c.id !== cue.id && c.kind === "sound"; })
+      .forEach(function (c) {
+        html += '<option value="' + esc(c.id) + '"' +
+          (c.id === f.targetCueId ? " selected" : "") + ">Cue " +
+          esc(c.number) + " — " + esc(c.title) + " (" + kindLabel(c.kind) +
+          ")</option>";
+      });
     html += "</select></label>";
+    if (f.kind !== "stop" && !f.targetCueId) {
+      html += '<p class="small" style="font-weight:700;color:var(--standby-ink)">' +
+        "Pick a target cue, or this cue will have nothing to " +
+        (f.kind === "fade" ? "fade" : "pause") + ".</p>";
+    }
   }
-  if (cue.kind === "fade") {
-    html += '<label class="field">Fade time (seconds)<input type="text" inputmode="decimal" id="cue-fade-sec" value="' + cue.fadeSec + '"></label>';
-    html += '<label class="field">Fade to level %<input type="text" inputmode="numeric" id="cue-fade-to" value="' +
-      Math.round(cue.fadeToVolume * 100) + '"></label>';
+  if (f.kind === "fade") {
+    html += '<label class="field">Fade time (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-fade-sec" aria-label="Fade time in seconds" value="' +
+      f.fadeSec + '"></label>';
+    html += '<label class="field">Fade to <span class="mono" data-slider-label="cue-fade-to">' +
+      Math.round(f.fadeToVolume * 100) + '%</span>' +
+      '<input type="range" min="0" max="100" value="' +
+      Math.round(f.fadeToVolume * 100) + '" id="cue-fade-to" ' +
+      'data-action-input="cue-fade-to" aria-label="Fade to level" style="width:100%"></label>';
   }
-  html += '<label class="field">After this cue<select id="cue-follow">' +
-    [["manual", "Next cue waits for GO"], ["continue", "Next cue fires now"],
-     ["follow", "Next cue fires when this ends"], ["wait", "Next cue after a timed pause"]]
+
+  html += '<h3 class="inspector-step"><span>3</span> Automation — what happens next</h3>' +
+    '<p class="small dim" style="margin:0">Plain-language automation, no code ' +
+    "and no MIDI. Pick a recipe, then adjust the details.</p>" +
+    '<div class="row" style="margin-top:0.5rem">' +
+    '<button type="button" class="pill" data-action="cue-preset" data-id="manual">Manual only</button>' +
+    '<button type="button" class="pill" data-action="cue-preset" data-id="follow">Next when this ends</button>' +
+    '<button type="button" class="pill" data-action="cue-preset" data-id="continue">Next right away</button>' +
+    '<button type="button" class="pill" data-action="cue-preset" data-id="countdown">Countdown, then auto-run</button></div>';
+  html += '<label class="field">After this cue, the next cue…' +
+    '<select id="cue-follow" aria-label="What happens to the next cue">' +
+    [["manual", "I press GO — next cue waits for GO"],
+     ["continue", "Right away — next cue fires now"],
+     ["follow", "When this finishes — next cue fires at the end"],
+     ["wait", "After a pause — next cue after a timed pause"]]
       .map(function (o) {
-        return '<option value="' + o[0] + '"' + (cue.followMode === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+        return '<option value="' + o[0] + '"' +
+          (f.followMode === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
       }).join("") + "</select></label>";
-  html += '<label class="field">Timed pause (seconds)<input type="text" inputmode="decimal" id="cue-follow-wait" value="' +
-    cue.followWaitSec + '"></label>';
+  html += '<label class="field">Pause before next cue (seconds)' +
+    '<input type="text" inputmode="decimal" id="cue-follow-wait" ' +
+    'aria-label="Pause before next cue in seconds" value="' +
+    f.followWaitSec + '"></label>';
+  html += '<div class="countdown-editor">' +
+    '<label class="small" style="font-weight:900">' +
+    '<input type="checkbox" id="cue-countdown-enabled" ' +
+    'aria-label="Use a countdown for this cue"' +
+    (f.countdownEnabled ? " checked" : "") +
+    "> Countdown for this cue (optional)</label>" +
+    '<p class="small dim" style="margin:0.25rem 0 0">Off by default. When on, ' +
+    "the countdown starts when this cue becomes next/standby and shows " +
+    "when it should run.</p>";
+  if (f.countdownEnabled) {
+    html += '<label class="field">Countdown length (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-countdown-sec" ' +
+      'aria-label="Countdown length in seconds" value="' +
+      f.countdownSec + '"></label>' +
+      '<label class="small" style="display:block">' +
+      '<input type="checkbox" id="cue-countdown-auto" ' +
+      'aria-label="Auto-run this cue when its countdown reaches zero"' +
+      (f.countdownAutoRun ? " checked" : "") + "> Auto-run at zero</label>" +
+      '<p class="small dim">' + (f.countdownAutoRun
+        ? "At zero this cue fires by itself. GO can still fire it early."
+        : "At zero it shows DUE and waits. You still press GO.") + "</p>";
+  }
+  html += "</div>";
+
   html += '<div class="row" style="margin-top:0.75rem">' +
-    '<button type="button" class="pill accent" data-action="save-cue" data-id="' + esc(cue.id) + '">Save cue</button>' +
-    '<button type="button" class="pill" data-action="delete-cue" data-id="' + esc(cue.id) + '">' +
-    (confirmAction === "delete-cue:" + cue.id ? "Delete cue?" : "Delete cue") + "</button></div>";
+    '<button type="button" class="pill accent" data-action="save-cue" data-id="' +
+    esc(cue.id) + '">Save cue</button>' +
+    (draft
+      ? '<button type="button" class="pill" data-action="discard-cue-draft" data-id="' +
+        esc(cue.id) + '">Discard edits</button>'
+      : "") +
+    '<button type="button" class="pill" data-action="delete-cue" data-id="' +
+    esc(cue.id) + '">' +
+    (confirmAction === "delete-cue:" + cue.id ? "Delete cue?" : "Delete cue") +
+    "</button></div>";
   return html + "</div>";
 }
 
@@ -729,7 +1106,7 @@ function renderSettings() {
       esc(folderStatus.name || "app folder") +
       (folderStatus.pendingSave ? " · saving…" : " · saved") + "</p>" +
       '<p class="small dim">Audio files: <span class="mono">sounds/</span> · ' +
-      "Settings, shows, and cues: <span class=\"mono\">settings/app-state.js</span> " +
+      "Settings, shows, cues, notes, and log: <span class=\"mono\">settings/app-state.js</span> " +
       "(plus <span class=\"mono\">settings/app-state.json</span>). Copy the whole " +
       "folder to back up or move to another computer.</p>" +
       '<div class="row"><button type="button" class="pill" data-action="choose-folder">Choose different folder</button>' +
@@ -772,6 +1149,7 @@ function renderSettings() {
     }).join("") + "</select></label>";
   html += slider("Font size", "font-scale", s.fontScale, 80, 140);
   html += slider("App size", "app-zoom", s.appZoom, 50, 150);
+  html += '<button type="button" class="pill" data-action="reset-sizes">Reset sizes to 100%</button>';
   html += "</div>";
 
   html += '<div class="card"><h2>Audio levels</h2>';
@@ -786,7 +1164,7 @@ function renderSettings() {
   html += '<div class="card"><h2>Sound storage &amp; offline</h2>' +
     '<p class="mono small dim">' + (offlineReady ? "● Offline ready" : online ? "○ Online — offline cache not ready yet" : "○ Offline") +
     (state.sounds.length ? " · " + counts.ready + "/" + counts.total + " sounds play offline" +
-      (counts.github ? " · " + counts.github + " stream from GitHub" : "") : "") + "</p>" +
+      (counts.github ? " · " + counts.github + " linked, not preloaded" : "") : "") + "</p>" +
     '<p class="small dim">Files you pick are copied into <span class="mono">sounds/</span> ' +
     "in the app folder and play from there at any size — never uploaded, no 25 MB cap." +
     (folderStatus.supported && !folderReady()
@@ -801,7 +1179,9 @@ function renderSettings() {
       : "") +
     '<div class="row"><button type="button" class="pill" data-action="rescan">⟳ Rescan project files</button>' +
     (installPrompt ? '<button type="button" class="pill accent" data-action="install">Install app</button>' : "") +
-    "</div></div>";
+    "</div>" +
+    check("Preload uploaded/linked sounds into memory for offline use",
+      "preload-sounds", s.preloadSounds !== false) + "</div>";
 
   html += '<div class="card"><h2>Keyboard shortcuts</h2>' +
     check("Spacebar fires GO in Show view", "space-go", s.spaceGo) +
@@ -825,6 +1205,14 @@ function renderSettings() {
     '<label class="pill" style="display:inline-block">⬆ Import show file' +
     '<input type="file" accept=".json,application/json" data-action-change="import-show" style="display:none" aria-label="Import show file"></label>' +
     "</div></div>";
+  html += '<div class="card"><h2>Standalone app</h2>' +
+    '<p class="small dim">This same app as a folder of files — no install, ' +
+    "no internet needed. Unzip it, open <span class=\"mono\">index.html</span> " +
+    "in Chrome, then Choose app folder in Settings so audio and settings " +
+    "save as files. Settings, shows, cues, and notes live in " +
+    "<span class=\"mono\">settings/app-state.js</span>; audio lives in " +
+    "<span class=\"mono\">sounds/</span>.</p>" +
+    '<button type="button" class="pill accent" data-action="download-zip">⬇ Download live-cue-board.zip</button></div>';
   return html + "</div>";
 }
 
@@ -880,7 +1268,11 @@ function renderOptionsDialog(sound) {
   var html = '<div class="overlay" data-action="close-dialog"><div class="dialog" role="dialog" aria-modal="true" aria-label="Options for ' + esc(sound.title) + '">';
   html += '<div class="row"><h2 class="grow">⚙ ' + esc(sound.title) + "</h2>" +
     '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close sound options">✕</button></div>';
-  html += '<label class="field">Name<input type="text" id="opt-title" value="' + esc(sound.title) + '"></label>';
+  html += '<label class="field">Name<input type="text" id="opt-title" maxlength="120" value="' + esc(sound.title) + '"></label>';
+  html += '<label class="field">Note<textarea id="opt-note" rows="3" maxlength="500" ' +
+    'aria-label="Note for ' + esc(sound.title) + '" ' +
+    'placeholder="Level, source, playback warning…">' + esc(sound.note) +
+    "</textarea></label>";
   html += '<label class="field">Volume <span class="mono" data-slider-label="opt-volume">' +
     Math.round(sound.volume * 100) + '%</span><input type="range" min="0" max="100" value="' +
     Math.round(sound.volume * 100) + '" id="opt-volume" data-action-input="opt-volume" style="width:100%"></label>';
@@ -929,6 +1321,18 @@ function renderOptionsDialog(sound) {
 function render() {
   var app = $("#app");
   if (!app) return;
+  syncCueCountdown();
+  // Keep typed notes / log text and open panels across re-renders.
+  var kept = {};
+  ["log-note", "standby-cue-note", "standby-sound-note"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) kept[id] = el.value;
+  });
+  var openPanels = {};
+  ["standby-notes", "show-log"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) openPanels[id] = el.open;
+  });
   applyAppearance();
   var html = '<div class="wrap' + (view === "show" ? " show-view" : "") + '">';
   html += renderHeader();
@@ -951,6 +1355,14 @@ function render() {
   }
   if (helpOpen) html += renderHelp();
   app.innerHTML = html;
+  Object.keys(kept).forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.value = kept[id];
+  });
+  Object.keys(openPanels).forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.open = openPanels[id];
+  });
   var dropzone = $("#dropzone");
   if (dropzone) {
     dropzone.addEventListener("dragover", function (e) {

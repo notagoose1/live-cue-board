@@ -1,7 +1,8 @@
 /* Live Cue Board layout — the production console.
-   Colors come from theme/theme.css. This mirrors the hosted
-   Follies Soundboard app: sticky pill-tab header, cue-control
-   panel beside the cue list, and a fixed GO / STOP console. */
+   Colors come from theme/theme.css: sticky pill-tab header,
+   cue-control panel beside the cue list, and a fixed
+   GO / STOP console. This one stylesheet styles the app
+   everywhere it runs — hosted page, GitHub, and the ZIP. */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -96,7 +97,7 @@ body.mobile-layout .tabs button {
   font-size: 1.05rem;
 }
 select.pill { max-width: 13rem; font-weight: 900; }
-/* Shows tab + ? help (same as the hosted app) */
+/* Shows tab + ? help */
 .shows-wrap { display: contents; }
 .shows-btn {
   margin-left: auto; display: flex; align-items: center; gap: 0.5rem;
@@ -147,7 +148,7 @@ select.pill { max-width: 13rem; font-weight: 900; }
 .help-btn { color: var(--standby-ink); font-weight: 900; font-size: 1.25rem; }
 .help-card {
   position: fixed; left: 0.75rem; right: 0.75rem; z-index: 45;
-  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  bottom: calc(0.75rem + max(env(safe-area-inset-bottom), var(--bottom-padding, 0px)));
   max-height: calc(100vh - 2rem); overflow-y: auto;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 1rem;
@@ -432,7 +433,7 @@ body.mobile-layout .tile { min-height: 10rem; }
 }
 .console-inner {
   max-width: 72rem; margin: 0 auto;
-  padding: 0.5rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+  padding: 0.5rem 0.75rem calc(0.75rem + max(env(safe-area-inset-bottom), var(--bottom-padding, 0px)));
 }
 @media (min-width: 640px) { .console-inner { padding-left: 1.25rem; padding-right: 1.25rem; } }
 .console-top {
@@ -503,7 +504,7 @@ button.stop .go-sub {
   button.stop .stop-word { font-size: 1.875rem; }
 }
 .add-fab {
-  position: fixed; right: 1rem; bottom: calc(1.25rem + env(safe-area-inset-bottom)); z-index: 40;
+  position: fixed; right: 1rem; bottom: calc(1.25rem + max(env(safe-area-inset-bottom), var(--bottom-padding, 0px))); z-index: 40;
   width: 4rem; height: 4rem; border-radius: 999px; border: 0;
   background: var(--standby); color: var(--on-standby); font-size: 1.6rem; font-weight: 900;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
@@ -520,7 +521,7 @@ button.stop .go-sub {
   width: 100%; max-width: 32rem; max-height: 92vh; overflow-y: auto;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 1.25rem;
-  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(1.25rem + max(env(safe-area-inset-bottom), var(--bottom-padding, 0px)));
 }
 .dialog h2 { margin: 0; font-size: 1.25rem; font-weight: 900; }
 .dialog h3 { margin: 1rem 0 0.25rem; font-weight: 900; }
@@ -531,9 +532,94 @@ button.stop .go-sub {
 .dropzone.over { border-color: var(--accent); background: var(--surface-2); }
 .toast {
   position: fixed; left: 0.75rem; right: 0.75rem; z-index: 60;
-  bottom: calc(6rem + env(safe-area-inset-bottom));
+  bottom: calc(6rem + max(env(safe-area-inset-bottom), var(--bottom-padding, 0px)));
   max-width: 28rem; margin: 0 auto; display: flex; gap: 0.75rem; align-items: center;
   background: var(--surface-2); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 0.75rem 1rem; font-weight: 700; font-size: 0.875rem;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
+
+/* ---------- notes, now playing, show log ---------- */
+.notes-panel, .log-panel {
+  margin-top: 0.75rem; border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+.notes-panel summary, .log-panel summary {
+  cursor: pointer; font-weight: 900; min-height: 2rem;
+  display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
+}
+.notes-dot {
+  width: 0.5rem; height: 0.5rem; border-radius: 999px;
+  background: var(--standby); display: inline-block;
+}
+.notes-saved {
+  margin-left: auto; font-size: 0.7rem; font-weight: 700;
+  color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em;
+}
+.notes-panel textarea { width: 100%; box-sizing: border-box; }
+.now-playing { margin-top: 0.75rem; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+.now-playing-label {
+  margin: 0 0 0.5rem; font-size: 0.7rem; font-weight: 900;
+  letter-spacing: 0.12em; color: var(--accent-ink);
+}
+.now-row {
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  padding: 0.4rem 0; border-bottom: 1px solid var(--border);
+}
+.now-title { font-weight: 800; min-width: 6rem; }
+.log-list { list-style: none; margin: 0.75rem 0 0; padding: 0;
+  max-height: 18rem; overflow-y: auto; }
+.log-row { padding: 0.45rem 0; border-bottom: 1px solid var(--border); }
+.log-kind {
+  font-size: 0.65rem; font-weight: 900; letter-spacing: 0.08em;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 0.1rem 0.45rem;
+}
+.log-message { margin: 0.15rem 0 0; font-weight: 700; font-size: 0.875rem; }
+
+/* ---------- cue inspector ---------- */
+.inspector-step {
+  display: flex; align-items: center; gap: 0.5rem;
+  margin: 1.25rem 0 0.5rem; font-size: 1rem; font-weight: 900;
+}
+.inspector-step span {
+  width: 1.6rem; height: 1.6rem; border-radius: 999px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--standby); color: var(--on-standby);
+  font-size: 0.8rem; font-weight: 900;
+}
+.fade-editor, .countdown-editor {
+  margin-top: 0.75rem; border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0.75rem;
+}
+.fade-visual {
+  position: relative; height: 3.5rem; margin: 0.75rem 0;
+  border-radius: 0.5rem; background: var(--surface-2);
+  display: flex; align-items: stretch; overflow: hidden;
+}
+.fade-in-shape {
+  background: linear-gradient(to top right,
+    transparent 49%, var(--accent) 50%, var(--accent));
+  opacity: 0.55; min-width: 0;
+}
+.fade-mid { flex: 1; background: var(--accent); opacity: 0.55; }
+.fade-out-shape {
+  background: linear-gradient(to bottom right,
+    var(--accent), var(--accent) 50%, transparent 51%);
+  opacity: 0.55; min-width: 0;
+}
+.fade-tag {
+  position: absolute; top: 0.3rem; font-size: 0.65rem;
+  font-weight: 900; letter-spacing: 0.06em; color: var(--text);
+}
+.control-cues {
+  display: grid; gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+.control-cue {
+  text-align: left; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text);
+  border-radius: var(--radius); padding: 0.6rem 0.75rem;
+  display: flex; flex-direction: column; gap: 0.15rem; cursor: pointer;
+}
+.control-cue b { font-weight: 900; }
