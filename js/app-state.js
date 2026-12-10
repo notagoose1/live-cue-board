@@ -16,7 +16,7 @@
 //   js/views.js           rendering
 //   js/controls.js        input wiring + startup
 //   js/device-storage.js  IndexedDB device storage
-//   js/github-sounds.js   GitHub link parsing
+//   js/file-helpers.js    audio file types (MP4/MOV/WebM = audio only)
 // ============================================================
 "use strict";
 
@@ -40,6 +40,16 @@ function fmtSec(sec) {
   if (sec == null) return "";
   return (Number.isInteger(sec) ? sec : sec.toFixed(1)) + "s";
 }
+// Show timecode HH:MM:SS:FF at 30 fps, same as the hosted app.
+function fmtTimecode(ms) {
+  var safe = Math.max(0, Math.floor(ms));
+  var frames = Math.floor((safe % 1000) / (1000 / 30));
+  var totalSeconds = Math.floor(safe / 1000);
+  var pad = function (v) { return String(v).padStart(2, "0"); };
+  return pad(Math.floor(totalSeconds / 3600)) + ":" +
+    pad(Math.floor(totalSeconds / 60) % 60) + ":" +
+    pad(totalSeconds % 60) + ":" + pad(frames);
+}
 var fmtFileSize = window.LCBStorage.fmtFileSize;
 function titleFromFileName(name) {
   return name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
@@ -53,7 +63,7 @@ function isAudioMime(mimeType) {
 }
 function mimeForFile(file) {
   if (file.type && file.type !== "application/octet-stream") return file.type;
-  return window.LCBGitHub.mimeForFileName(file.name) || file.type || "";
+  return window.LCBFiles.mimeForFileName(file.name) || file.type || "";
 }
 function probeDuration(source, timeoutMs) {
   return new Promise(function (resolve) {
@@ -133,6 +143,10 @@ var selectedPage = "all";
 var selectedCueId = null;
 var dialog = null; // {type:"add"} | {type:"options", soundId}
 var dialogErrors = [];
+var showsMenuOpen = false; // header Shows tab panel (switch/create/delete)
+var showsMenuError = null;
+var helpOpen = false; // ? help walkthrough
+var helpStep = 0;
 var statusMsg = null;
 var statusTimer = null;
 var busy = null;
@@ -150,6 +164,8 @@ var offlineReady = false;
 var installPrompt = null;
 var undoStack = [];
 var redoStack = [];
+var undoGo = null; // snapshot taken before the last GO (Enter undoes it)
+var timecode = { running: false, startedAt: null, accumulatedMs: 0 };
 var projectHashes = {};
 var capturingHotkeyFor = null;
 var confirmAction = null; // string key awaiting second tap
@@ -178,6 +194,8 @@ function showStatus(text) {
   render();
 }
 function sourceLabel(sound) {
+  // "github" is legacy only: adding sounds is file-only now, but a
+  // sound linked before that change still streams from its URL.
   return sound.sourceType === "local" ? "on this device"
     : sound.sourceType === "github" ? "GitHub"
     : sound.sourceType === "project" ? "project file" : "uploaded";

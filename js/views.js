@@ -1,5 +1,9 @@
 // Live Cue Board — rendering the show, soundboard, setup, settings, dialogs.
 // ---------- rendering ----------
+function kindGlyph(kind) {
+  return { sound: "\u266b", wait: "\u25f7", manual: "\u270b",
+    fade: "\u2198", stop: "\u25a0", pause: "\u275a\u275a" }[kind] || "";
+}
 function kindLabel(kind) {
   return { sound: "Sound", wait: "Wait", manual: "Manual hold",
     fade: "Fade", stop: "Stop", pause: "Pause" }[kind] || kind;
@@ -20,49 +24,226 @@ function cueTargetLabel(cue) {
 }
 function renderHeader() {
   var counts = offlineCounts();
-  var tabs = [["show", "▶ Show"], ["board", "▦ Soundboard"],
-    ["setup", "🎚 Setup"], ["settings", "⚙ Settings"]];
+  var tabs = [["show", "\u25b6", "Show"], ["board", "\u25a6", "Soundboard"],
+    ["setup", "\u2630", "Setup"], ["settings", "\u2699", "Settings"]];
   var html = '<header class="bar">';
-  html += '<span class="app-name">' + esc(config.appName || "Live Cue Board") + "</span>";
   html += '<nav class="tabs" role="group" aria-label="View">';
   tabs.forEach(function (t) {
     var disabled = state.locked && (t[0] === "setup" || t[0] === "settings");
     html += '<button type="button" data-action="view" data-view="' + t[0] +
       '" aria-pressed="' + (view === t[0]) + '"' + (disabled ? " disabled" : "") +
-      ">" + t[1] + (disabled ? " 🔒" : "") + "</button>";
+      '><span class="tab-icon" aria-hidden="true">' + t[1] + "</span>" + t[2] +
+      (disabled ? " \ud83d\udd12" : "") + "</button>";
   });
   html += "</nav>";
-  if (state.shows.length) {
-    html += '<select class="pill" data-action-change="select-show" aria-label="Show">';
-    state.shows.forEach(function (s) {
-      html += '<option value="' + esc(s.id) + '"' +
-        (show() && s.id === show().id ? " selected" : "") + ">" + esc(s.name) + "</option>";
-    });
-    html += "</select>";
-  }
   html += '<span class="offline-badge' + (offlineReady ? " ready" : "") +
     '" title="Sounds that play with no network">' +
-    (offlineReady ? "● Offline ready" : online ? "○ Online" : "○ Offline") +
+    (offlineReady ? "\u25cf Offline ready" : online ? "\u25cb Online" : "\u25cb Offline") +
     (state.sounds.length
-      ? " · " + counts.ready + "/" + counts.total + " sounds" +
-        (counts.github ? " · " + counts.github + " GitHub" : "")
+      ? " \u00b7 " + counts.ready + "/" + counts.total + " sounds" +
+        (counts.github ? " \u00b7 " + counts.github + " GitHub" : "")
       : "") + "</span>";
-  html += '<button type="button" class="pill" data-action="rescan" title="Re-read config, sounds, shows, and theme from the project files">⟳ Rescan files</button>';
+  // Shows tab + ? help, same as the hosted app: switch, create, or
+  // delete shows from anywhere, and walk through the app step by step.
+  html += '<span class="shows-wrap">';
+  html += '<button type="button" class="shows-btn" data-action="shows-toggle" ' +
+    'aria-haspopup="dialog" aria-expanded="' + showsMenuOpen + '" ' +
+    'aria-controls="show-switcher-panel" aria-label="' +
+    esc(show() ? "Switch show. Current show: " + show().name : "Switch show. No show yet") +
+    '" title="Switch, create, or delete shows">' +
+    '<span class="shows-icon" aria-hidden="true">♫</span><span>Shows</span>' +
+    '<span class="shows-current">' + esc(show() ? show().name : "No show yet") + "</span>" +
+    '<span class="shows-chevron' + (showsMenuOpen ? " open" : "") + '" aria-hidden="true">▾</span></button>';
+  if (showsMenuOpen) html += renderShowsPanel();
+  html += "</span>";
+  html += '<button type="button" class="icon-btn help-btn" data-action="help-open" ' +
+    'aria-label="Help — walk through the app" title="Help">?</button>';
+  html += '<button type="button" class="pill" data-action="rescan" title="Re-read config, sounds, shows, and theme from the project files">\u27f3 Rescan files</button>';
   if (installPrompt) {
     html += '<button type="button" class="pill accent" data-action="install">Install app</button>';
   }
   html += '<span class="grow"></span>';
-  html += '<button type="button" class="icon-btn" data-action="theme" aria-label="Switch theme">' +
-    (state.settings.theme === "dark" ? "☀" : "🌙") + "</button>";
-  html += '<label class="small dim">Master <input type="range" min="0" max="100" value="' +
+  html += '<button type="button" class="icon-btn" data-action="theme" aria-label="' +
+    (state.settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme") + '">' +
+    (state.settings.theme === "dark" ? "\u2600" : "\ud83c\udf19") + "</button>";
+  html += '<label class="master"><span aria-hidden="true">\ud83d\udd0a</span>' +
+    '<span class="sr-only">Master volume</span>' +
+    '<input type="range" min="0" max="100" value="' +
     Math.round(state.settings.masterVolume * 100) +
     '" data-action-input="master-volume" aria-label="Master volume"> ' +
     '<span class="mono" data-master-label>' + Math.round(state.settings.masterVolume * 100) + "%</span></label>";
-  html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all sounds (Backspace)">■ Stop all</button>';
+  html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">\u25a0 Stop all ' +
+    '<kbd class="kbd-inline">\u232b Backspace</kbd></button>';
   html += "</header>";
-  if (busy) html += '<p class="mono small" aria-live="polite" style="color:var(--standby-ink)">' + esc(busy) + "</p>";
+  if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
   if (playError) html += '<p class="error" role="alert">' + esc(playError) + "</p>";
   return html;
+}
+
+// Header Shows panel: switch, create, or delete shows from anywhere —
+// the same panel as the hosted app's Shows tab.
+function renderShowsPanel() {
+  var current = show();
+  var html = '<div id="show-switcher-panel" class="shows-panel" role="dialog" ' +
+    'aria-label="Switch, create, or delete shows">';
+  html += '<div class="shows-panel-head"><div class="grow">' +
+    "<h2>Switch show</h2>" +
+    '<p class="small dim">Pick a show, make a new one, or delete one you do not need.</p></div>' +
+    '<button type="button" class="icon-btn" data-action="shows-close" aria-label="Close shows">✕</button></div>';
+  if (!state.shows.length) {
+    html += '<p class="shows-empty">No shows yet. Create your first one below.</p>';
+  } else {
+    html += '<ul class="plain shows-list">';
+    state.shows.forEach(function (s) {
+      var isCurrent = current && s.id === current.id;
+      var confirming = confirmAction === "delete-show-menu:" + s.id;
+      var cueCount = state.cues.filter(function (c) { return c.showId === s.id; }).length;
+      html += '<li class="shows-row' + (isCurrent ? " current" : "") + '">';
+      html += '<button type="button" class="shows-pick grow" data-action="switch-show" data-id="' +
+        esc(s.id) + '" aria-label="Switch to show ' + esc(s.name) + '"' +
+        (isCurrent ? ' aria-current="true"' : "") + (confirming ? " disabled" : "") + ">" +
+        '<span class="shows-name">' + esc(s.name) +
+        (isCurrent ? ' <span class="tag">CURRENT</span>' : "") + "</span>" +
+        '<span class="mono small dim">' + cueCount + " cues</span></button>";
+      if (confirming) {
+        html += '<span class="row" style="width:100%">' +
+          '<button type="button" class="pill danger-solid" data-action="confirm-delete-show" data-id="' +
+          esc(s.id) + '" aria-label="Confirm delete show ' + esc(s.name) + ' and its cues">Delete show + cues?</button>' +
+          '<button type="button" class="pill" data-action="keep-show" aria-label="Keep show ' +
+          esc(s.name) + '">Keep</button></span>';
+      } else {
+        html += '<button type="button" class="icon-btn shows-delete" data-action="delete-show-menu" data-id="' +
+          esc(s.id) + '" aria-label="Delete show ' + esc(s.name) + '" title="' +
+          (state.locked ? "Unlock to delete shows" : "Delete " + esc(s.name)) + '"' +
+          (state.locked ? " disabled" : "") + ">🗑</button>";
+      }
+      html += "</li>";
+    });
+    html += "</ul>";
+  }
+  html += '<form class="shows-create" data-form="create-show-menu">' +
+    '<label class="field" style="margin:0">Create a show' +
+    '<span class="row" style="margin-top:0.5rem;flex-wrap:nowrap">' +
+    '<input type="text" id="new-show-name-menu" class="text grow" maxlength="80" ' +
+    'aria-label="New show name" placeholder="e.g. Spring Follies"' +
+    (state.locked ? " disabled" : "") + ">" +
+    '<button type="submit" class="pill standby"' +
+    (state.locked ? " disabled" : "") + ">+ Create show</button></span></label>";
+  if (showsMenuError) html += '<p class="error" role="alert">' + esc(showsMenuError) + "</p>";
+  html += '<p class="small dim">' + (state.locked
+    ? "The show is locked. You can switch shows, but unlock it to create or delete one."
+    : "Deleting a show removes its cue list. Sounds in the library stay.") + "</p></form>";
+  return html + "</div>";
+}
+
+// ? help walkthrough — same steps as the hosted app, worded for what
+// this downloaded version does. Each step opens the part it describes.
+var HELP_STEPS = [
+  { title: "Start here", points: [
+    "Show runs the cues. Soundboard plays audio tiles. Setup builds everything. Settings changes how the app works.",
+    "The usual order is: pick or create a show, add audio files, build the cue list, then run it from Show.",
+    "Use Next to walk through each part. Close help any time with the X.",
+  ] },
+  { title: "Switch, create, or delete shows", points: [
+    "The Shows tab in the top corner shows the current show name.",
+    "Tap it to switch shows, create a new show, or delete a show and its cue list.",
+    "Deleting a show does not delete sounds from the library.",
+    "If the show is locked, you can still switch, but creating and deleting wait until you unlock.",
+  ], action: "shows", actionLabel: "Open the Shows tab" },
+  { title: "Add audio files", points: [
+    "Tap the round + button in the corner, or use the button below.",
+    "Choose or drag in files from this device. Sounds are added from files only — there is no GitHub import.",
+    "MP4/MOV files work too — only their audio track plays, with no video shown.",
+    "Files stay on this device, can be large, and play offline.",
+  ], view: "setup", setupTab: "sounds", action: "add-sounds", actionLabel: "Add audio files" },
+  { title: "Library and pages", points: [
+    "Setup → Sounds & pages lists every sound. Tap play to preview it.",
+    "Use + Cue to put it into the current show. The cogwheel sets name, level, page, trigger key, and file source.",
+    "Pages group tiles by skit, act, or event.",
+  ], view: "setup", setupTab: "sounds" },
+  { title: "Soundboard tiles", points: [
+    "Tap a tile to play it. Tap it again to stop it.",
+    "Page tabs filter tiles. A letter on a tile is its keyboard trigger.",
+    "Master volume in the top corner controls everything. Stop all cuts all audio.",
+  ], view: "board" },
+  { title: "Build the cue list", points: [
+    "Setup → Cue list is the show order. Cues run top to bottom, QLab-style, with plain labels.",
+    "Add a cue with the + Sound / + Wait / + Fade buttons, or use + Cue next to a sound in the library.",
+    "Tap any cue to set it up. Arrows move it; Renumber cleans up numbers.",
+  ], view: "setup", setupTab: "cues" },
+  { title: "Set up each cue", points: [
+    "Select a cue, then set its number, title, and note — the line or action you listen for.",
+    "Sound cues pick their sound and level, and can loop until stopped.",
+    "Save cue when done. Delete cue removes it; Ctrl/⌘+Z undoes cue edits.",
+  ], view: "setup", setupTab: "cues" },
+  { title: "Cue types", points: [
+    "Sound cues play audio at the level you set. An MP4/MOV file plays just its audio track.",
+    "Wait pauses. Manual hold stops until GO. Fade turns an earlier sound cue up or down. Stop and Pause target an earlier cue.",
+    "Loop keeps audio playing until stopped.",
+  ], view: "setup", setupTab: "cues" },
+  { title: "What happens next", points: [
+    "After this cue: the next cue waits for GO, fires now, fires when this one ends, or fires after a timed pause.",
+    "Waiting for GO is safest. Fires now is auto-continue. When this ends is auto-follow.",
+    "A looping cue never finishes, so do not pair Loop with “when this ends”.",
+  ], view: "setup", setupTab: "cues" },
+  { title: "Run the show", points: [
+    "In Show, NEXT · STANDBY is the clear next cue. Press GO or Spacebar to fire it.",
+    "Timecode starts on the first GO and can be paused/started. Reset TC zeroes just the clock; Reset also puts standby back on cue one.",
+    "Tap a sound cue to play or stop it by hand. ◎ puts standby on that cue.",
+  ], view: "show" },
+  { title: "Undo GO", points: [
+    "After a GO, Undo GO appears in the bottom console away from GO/STOP. It puts standby back and stops what that GO started.",
+    "Enter in Show undoes the last GO when available — hit it right away if a cue starts by accident. Ctrl/⌘+Z in Show does the same.",
+  ], view: "show" },
+  { title: "Stop, volume, and lock", points: [
+    "STOP, Backspace, or Escape stops all audio right away.",
+    "Master volume is in the top corner. Set levels ahead of time so you do not ride levels live.",
+    "Lock the show before the performance so Setup, Settings, and adding sounds cannot be tapped by accident.",
+    "Hold unlock in Show to unlock. GO, tiles, Stop all, Undo GO, and switching shows still work while locked.",
+  ], view: "show" },
+  { title: "Settings, backup, and files", points: [
+    "Settings has theme, layout, font/app size, default view, levels, shortcuts, and lock choices.",
+    "Work saves on this device. Export a show file before big changes or when moving devices.",
+    "Import loads a .cueboard.json show file. Device files may need re-linking on a new device.",
+  ], view: "settings" },
+];
+
+function renderHelp() {
+  var step = HELP_STEPS[helpStep] || HELP_STEPS[0];
+  var isLast = helpStep === HELP_STEPS.length - 1;
+  var targetBlocked = state.locked && (step.view === "setup" || step.view === "settings");
+  var html = '<div class="help-card" role="dialog" aria-label="Help walkthrough">';
+  html += '<div class="row"><span class="help-glyph" aria-hidden="true">?</span>' +
+    '<p class="mono small dim" style="margin:0;font-weight:900;letter-spacing:0.08em">HELP · STEP ' +
+    (helpStep + 1) + " OF " + HELP_STEPS.length + "</p>" +
+    '<span class="grow"></span>' +
+    '<button type="button" class="icon-btn" data-action="help-close" aria-label="Close help">✕</button></div>';
+  html += '<div class="help-progress" aria-hidden="true"><span style="width:' +
+    ((helpStep + 1) / HELP_STEPS.length * 100) + '%"></span></div>';
+  html += '<div aria-live="polite"><h2>' + esc(step.title) + "</h2><ul>";
+  step.points.forEach(function (point) { html += "<li>" + esc(point) + "</li>"; });
+  html += "</ul></div>";
+  if (targetBlocked) {
+    html += '<p class="help-blocked">This part is in Setup or Settings. Unlock the show to open it.</p>';
+  }
+  if (step.action) {
+    html += '<button type="button" class="pill standby" data-action="help-action" data-id="' +
+      step.action + '"' + (step.action === "add-sounds" && state.locked ? " disabled" : "") +
+      ">" + esc(step.actionLabel) + "</button>";
+  }
+  html += '<div class="help-foot"><span class="help-dots" aria-label="Help steps">';
+  HELP_STEPS.forEach(function (s, i) {
+    html += '<button type="button" class="help-dot' + (i === helpStep ? " on" : "") +
+      '" data-action="help-step" data-id="' + i + '" aria-label="Go to help step ' +
+      (i + 1) + ": " + esc(s.title) + '"' +
+      (i === helpStep ? ' aria-current="step"' : "") + "></button>";
+  });
+  html += '</span><span class="grow"></span>' +
+    '<button type="button" class="pill" data-action="help-back"' +
+    (helpStep === 0 ? " disabled" : "") + ">‹ Back</button>" +
+    '<button type="button" class="pill accent" data-action="help-next">' +
+    (isLast ? "Finish" : "Next ›") + "</button></div>";
+  return html + "</div>";
 }
 
 function renderCueRow(cue, index, context) {
@@ -84,10 +265,13 @@ function renderCueRow(cue, index, context) {
       : cue.kind === "sound" ? (playing ? "Stop" : "Play") + " cue " + cue.number + ", " + cue.title
       : "Put standby on cue " + cue.number + ", " + cue.title) + '">';
   html += '<span class="cue-num">' + (isDone && !playing ? "✓" : esc(cue.number)) + "</span>";
-  html += '<span class="grow"><span class="cue-title">' + esc(cue.title) + "</span> ";
+  html += '<span class="grow"><span class="cue-title-row">' +
+    '<span class="kind-icon" aria-hidden="true">' + kindGlyph(cue.kind) + "</span>" +
+    '<span class="cue-title">' + esc(cue.title) + "</span> ";
   if (isStandby) html += '<span class="tag">' + (cue.kind === "manual" ? "HOLD" : "STANDBY") + "</span> ";
   if (playing) html += '<span class="tag playing">' + (inst.el.paused ? "PAUSED" : "PLAYING") + "</span>";
-  html += '<span class="cue-meta" style="display:block">' + kindLabel(cue.kind) +
+  html += "</span>";
+  html += '<span class="cue-meta">' + kindLabel(cue.kind) +
     " · " + esc(cueTargetLabel(cue));
   if (cue.kind === "sound" && sound) html += " · " + esc(soundMeta(sound));
   if (cue.kind === "sound" && sound && missingLocal.has(sound.id)) {
@@ -100,15 +284,15 @@ function renderCueRow(cue, index, context) {
   if (cue.kind === "fade") html += " · " + fmtSec(cue.fadeSec) + " to " + Math.round(cue.fadeToVolume * 100) + "%";
   if (cue.note) html += " · " + esc(cue.note);
   html += "</span></span>";
-  html += '<span class="mono small dim">' + followLabel(cue) + "</span></button>";
+  html += '<span class="follow-label">' + followLabel(cue) + "</span></button>";
   if (context === "show" && !state.locked && !isStandby) {
-    html += '<button type="button" class="icon-btn" data-action="standby-here" data-id="' + esc(cue.id) +
-      '" aria-label="Put standby on cue ' + esc(cue.number) + '" title="Standby here">◎</button>';
+    html += '<button type="button" class="standby-btn" data-action="standby-here" data-id="' + esc(cue.id) +
+      '" aria-label="Put standby on cue ' + esc(cue.number) + ", " + esc(cue.title) + '" title="Standby here">◎</button>';
   }
   if (context === "setup") {
-    html += '<span class="row" style="flex-wrap:nowrap">' +
-      '<button type="button" class="icon-btn" data-action="cue-up" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' earlier"' + (index === 0 ? " disabled" : "") + ">↑</button>" +
-      '<button type="button" class="icon-btn" data-action="cue-down" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' later"' + (index === list.length - 1 ? " disabled" : "") + ">↓</button>" +
+    html += '<span class="cue-move">' +
+      '<button type="button" data-action="cue-up" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' earlier"' + (index === 0 ? " disabled" : "") + ">↑</button>" +
+      '<button type="button" data-action="cue-down" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' later"' + (index === list.length - 1 ? " disabled" : "") + ">↓</button>" +
       "</span>";
   }
   html += "</div>";
@@ -120,45 +304,159 @@ function renderCueRow(cue, index, context) {
 
 function renderShow() {
   var list = cues();
-  var html = "";
+  var sCue = list.find(function (c) { return c.id === standbyId(); });
+  var sIdx = list.findIndex(function (c) { return c.id === standbyId(); });
+  var nextCue = sIdx >= 0 ? list[sIdx + 1] : null;
+  var tcMs = timecodeMsAt();
+  var html = '<div class="show-grid">';
+
+  // Cue-control panel: timecode, next cue, hold/countdown state,
+  // reset + lock — same console panel as the hosted app.
+  html += '<section class="cue-panel" aria-label="Cue control">';
+  html += '<div class="tc-row"><span class="tc-label">TIMECODE</span>' +
+    '<span class="tc-value" data-timecode aria-label="Show timecode">' +
+    fmtTimecode(tcMs) + "</span>" +
+    '<span class="tc-dot' + (timecode.running ? " running" : "") + '" aria-hidden="true"></span>' +
+    '<span class="tc-actions">' +
+    '<button type="button" class="tc-btn" data-action="tc-toggle" aria-label="' +
+    (timecode.running ? "Pause timecode" : "Start timecode") + '">' +
+    (timecode.running ? "Pause TC" : "Start TC") + "</button>" +
+    '<button type="button" class="tc-btn" data-action="tc-reset" aria-label="Reset timecode to zero" ' +
+    'title="Reset timecode to zero (standby and playing cues are untouched)"' +
+    (tcMs === 0 && !timecode.running ? " disabled" : "") + ">↺ Reset TC</button>" +
+    "</span></div>";
+  html += '<div aria-live="polite">';
+  if (!show()) {
+    html += '<p class="next-kicker plain">NO SHOW YET</p>' +
+      '<p class="next-title">Create your first show</p>' +
+      '<p class="next-target">A show is one event\'s numbered cue list. Make one in ' +
+      "Setup, add sounds, and build the order.</p>";
+  } else if (!list.length) {
+    html += '<p class="next-kicker plain">' + esc(show().name.toUpperCase()) + " · NO CUES YET</p>" +
+      '<p class="next-title">Nothing to run</p>' +
+      '<p class="next-target">Add cues in Setup. They fire in the order you assign.</p>';
+  } else if (finished || !sCue) {
+    html += '<p class="next-kicker plain">' + esc(show().name.toUpperCase()) + " · COMPLETE</p>" +
+      '<p class="next-title">End of cues</p>' +
+      '<p class="next-target">Reset to put standby back on the first cue.</p>';
+  } else {
+    html += '<p class="next-kicker">NEXT · STANDBY CUE ' + esc(sCue.number) +
+      " · " + esc(kindLabel(sCue.kind).toUpperCase()) + "</p>" +
+      '<p class="next-title">' + esc(sCue.title) + "</p>" +
+      '<p class="next-target">' + esc(cueTargetLabel(sCue)) + "</p>" +
+      '<p class="next-after">' + (nextCue
+        ? "After this: cue " + esc(nextCue.number) + " “" + esc(nextCue.title) +
+          "” · " + followLabel(sCue)
+        : "Last cue in this show") + "</p>";
+  }
+  html += "</div>";
+  if (activeWait || pendingAuto) {
+    var timerCue = list.find(function (c) {
+      return c.id === (activeWait ? activeWait.cueId : pendingAuto.cueId);
+    });
+    var timer = activeWait || pendingAuto;
+    var remainSec = Math.max(0, (timer.endsAt - Date.now()) / 1000);
+    html += '<div class="countdown-box"><div class="countdown-head">' +
+      '<span class="countdown-label">◷ ' +
+      esc(activeWait
+        ? "Wait cue " + (timerCue ? timerCue.number : "")
+        : "Cue " + (timerCue ? timerCue.number : "") + " fires on its own") +
+      '</span><span class="countdown-value" data-countdown>' +
+      remainSec.toFixed(1) + 's</span></div>' +
+      '<div class="countdown-bar" role="progressbar" aria-label="Time remaining">' +
+      '<span data-countdown-bar style="width:' +
+      (timer.totalSec > 0 ? Math.min(100, remainSec / timer.totalSec * 100) : 0) +
+      '%"></span></div></div>';
+  } else if (sCue && sCue.kind === "manual" && !finished) {
+    html += '<p class="hold-banner"><span aria-hidden="true">✋</span>' +
+      "Holding here. Nothing fires until you press GO.</p>";
+  }
+  if (pendingFollow.length && sCue && !finished) {
+    html += '<p class="hold-banner" style="color:var(--dim)">' +
+      "Cue " + esc(sCue.number) +
+      " fires on its own when the playing cue finishes. GO fires it now.</p>";
+  }
+  html += '<div class="panel-actions">';
+  if (!state.locked) {
+    html += '<button type="button" class="panel-btn" data-action="reset-show"' +
+      (list.length ? "" : " disabled") + ">↺ Reset</button>";
+  }
+  if (state.locked) {
+    html += '<button type="button" class="panel-btn unlock" data-action="unlock-hold" ' +
+      'aria-label="Hold to unlock show mode">🔒 Locked — hold to unlock</button>';
+  } else {
+    html += '<button type="button" class="panel-btn" data-action="lock-show">🔓 Lock show</button>';
+  }
+  html += '<p class="shortcut-line">SPACE = GO · ⏎ ENTER = undo GO · ⌫ = stop all</p>';
+  html += "</div></section>";
+
+  // Cue list column.
+  html += '<section aria-label="Cue list">';
   if (!show() || list.length === 0) {
     html += '<div class="empty"><b>' + (!show() ? "No show yet" : "This cue list is empty") +
-      '</b><p>Add your sounds, then build the numbered cue list in Setup. GO fires them in order.</p>' +
+      '</b><p>Add your audio, then build the numbered cue list in Setup. GO fires them in order.</p>' +
       (state.locked ? "" :
         '<button type="button" class="pill accent" data-action="open-add">Add sounds</button> ' +
         '<button type="button" class="pill standby" data-action="view" data-view="setup">Go to Setup</button>') +
       "</div>";
   } else {
-    html += '<p class="small dim">' + (state.locked
+    html += '<p class="cue-list-intro">' + (state.locked
       ? "Locked for the show. GO and spacebar fire cues in order; tap a sound cue to play or stop it."
       : "Tap a sound cue to play or stop it any time. GO fires the standby cue in your order.") + "</p>";
     html += '<ol class="cues">' + list.map(function (cue, i) {
       return renderCueRow(cue, i, "show");
     }).join("") + "</ol>";
   }
-  // Fixed GO / Stop console — big, spaced, hard to hit by accident.
-  var sCue = list.find(function (c) { return c.id === standbyId(); });
+  html += "</section></div>";
+
+  // Fixed GO / STOP console — big, spaced, hard to hit by accident.
   var goWord = activeWait ? "SKIP WAIT" : pendingAuto ? "GO NOW" : finished || !sCue ? "END" : "GO";
   var goSub;
   if (!show()) goSub = "Create a show in Setup first";
   else if (!list.length) goSub = "Add cues in Setup first";
-  else if (activeWait) goSub = "Skip the rest of the wait · <span data-countdown></span>";
+  else if (activeWait) goSub = 'Skip the rest of the wait · <span data-countdown></span>';
   else if (finished || !sCue) goSub = "End of the cue list — reset to run it again";
-  else if (pendingAuto) goSub = "Fire cue " + esc(sCue.number) + " “" + esc(sCue.title) + "” now · <span data-countdown></span>";
+  else if (pendingAuto) goSub = "Fire cue " + esc(sCue.number) + " “" + esc(sCue.title) + '” now · <span data-countdown></span>';
+  else if (sCue.kind === "manual" && nextCue) goSub = "Clear hold · cue " + esc(nextCue.number) + " “" + esc(nextCue.title) + "”";
   else goSub = "Fire cue " + esc(sCue.number) + " “" + esc(sCue.title) + "”";
+  var goDisabled = !show() || !list.length || finished || !sCue;
   html += '<div class="console"><div class="console-inner">';
-  html += '<div class="standby-line">' + (sCue
-    ? "STANDBY · CUE <b>" + esc(sCue.number) + "</b> · " + esc(sCue.title) +
-      " · " + followLabel(sCue)
-    : finished ? "Show finished" : "No standby cue") +
-    ' <button type="button" class="pill" data-action="reset-show" style="float:right">↺ Reset</button>' +
-    (state.locked
-      ? ' <button type="button" class="pill" data-action="unlock-hold" style="float:right;margin-right:0.5rem">Hold to unlock</button>'
-      : "") + "</div>";
+  html += '<div class="console-top"><p class="console-next" aria-live="polite">';
+  if (!show() || !list.length) {
+    html += '<span class="dim">No cues loaded</span>';
+  } else if (finished || !sCue) {
+    html += '<span class="dim">End of cues — Reset puts standby back on cue 1</span>';
+  } else {
+    html += '<span class="next-cue">NEXT · CUE ' + esc(sCue.number) + "</span> " +
+      "<b>" + esc(sCue.title) + "</b>" +
+      (nextCue
+        ? '<span class="console-after"> · after: cue ' + esc(nextCue.number) +
+          " " + esc(nextCue.title) + "</span>"
+        : "");
+  }
+  html += "</p>";
+  if (activeWait || pendingAuto) {
+    var pillTimer = activeWait || pendingAuto;
+    html += '<span class="countdown-pill" aria-label="Countdown time remaining">◷ ' +
+      '<span data-countdown>' +
+      Math.max(0, (pillTimer.endsAt - Date.now()) / 1000).toFixed(1) +
+      "s</span></span>";
+  }
+  html += '<span class="console-tc" aria-label="Timecode">TC <span data-timecode>' +
+    fmtTimecode(tcMs) + "</span></span>";
+  if (undoGo && show() && undoGo.showId === show().id) {
+    html += '<button type="button" class="undo-go-btn" data-action="undo-go" ' +
+      'aria-label="Undo GO for cue ' + esc(undoGo.cueNumber) + ", " + esc(undoGo.cueTitle) + '" ' +
+      'title="Undo the last GO (Enter or Ctrl/⌘+Z in Show view)">↩ Undo GO' +
+      '<span class="undo-hint">⏎ Enter · cue ' + esc(undoGo.cueNumber) + "</span></button>";
+  }
+  html += "</div>";
   html += '<div class="go-row">' +
-    '<button type="button" class="go" data-action="go" aria-label="GO — ' + esc(goSub.replace(/<[^>]+>/g, "")) + '">' +
+    '<button type="button" class="go" data-action="go"' + (goDisabled ? " disabled" : "") +
+    ' aria-label="' + esc(finished ? "End of cues" : "GO — " + goSub.replace(/<[^>]+>/g, "")) + '">' +
     '<span class="go-word">' + goWord + '</span><span class="go-sub">' + goSub + "</span></button>" +
-    '<button type="button" class="stop" data-action="panic" aria-label="Stop all sounds (Backspace)">■ STOP' +
+    '<button type="button" class="stop" data-action="panic" aria-label="Stop all sounds now (Backspace)">' +
+    '<span class="stop-word">■ STOP</span>' +
     '<span class="go-sub">⌫ Backspace</span></button></div>';
   html += "</div></div>";
   return html;
@@ -293,7 +591,10 @@ function renderSetup() {
   }
 
   // shows tab
-  html += '<div class="card"><h2>Shows</h2><ul class="plain">';
+  html += '<div class="card"><h2>Shows</h2>' +
+    '<p class="small dim">One cue list per event. Use the Shows tab in the top ' +
+    "corner to switch, create, or delete shows from anywhere.</p>" +
+    '<ul class="plain">';
   state.shows.forEach(function (s) {
     html += '<li class="sound-row"><span class="grow"><b>' + esc(s.name) + "</b>" +
       (s.projectFile ? ' <span class="mono small dim">cue-lists/' + esc(s.projectFile) + "</span>" : "") +
@@ -309,7 +610,7 @@ function renderSetup() {
     '<button type="button" class="pill accent" data-action="create-show">Create show</button></div>';
   html += '<div class="card"><h2>Show files</h2>' +
     '<p class="small dim">Export packs the current show into one .cueboard.json file. ' +
-    "GitHub sounds travel as links and device sounds as references (re-link on a new device), " +
+    "Sounds travel as references (re-link device files on a new device), " +
     "so big files never bloat the export.</p>" +
     '<div class="row"><button type="button" class="pill accent" data-action="export-show">⬇ Export ' +
     esc(show() ? "“" + show().name + "”" : "show") + "</button>" +
@@ -430,7 +731,7 @@ function renderSettings() {
     '<p class="small dim">Files you pick stay on this device and play from here at any size — ' +
     "never uploaded, no 25 MB cap. The only limit is this device/browser's storage" +
     (storageInfo ? ": " + fmtFileSize(storageInfo.available) + " free of " + fmtFileSize(storageInfo.quota) : "") +
-    ". GitHub sounds stream and need internet; over 100 MB use a Release or Git LFS link.</p>" +
+    ". Add sounds from files on this device.</p>" +
     (localSounds.length
       ? '<p class="mono small dim">On this device: ' + localSounds.length + " sounds · " + fmtFileSize(localBytes) + "</p>"
       : "") +
@@ -440,8 +741,11 @@ function renderSettings() {
 
   html += '<div class="card"><h2>Keyboard shortcuts</h2>' +
     check("Spacebar fires GO in Show view", "space-go", s.spaceGo) +
-    '<ul class="mono small dim"><li>SPACE — GO</li><li>⌫ BACKSPACE / ESC — panic stop</li>' +
-    "<li>↑ / ↓ — move standby (unlocked)</li><li>Ctrl/⌘+Z — undo cue edit</li>" +
+    '<ul class="mono small dim"><li>SPACE — GO (fire standby cue)</li>' +
+    "<li>⏎ ENTER — undo last GO (Show view)</li>" +
+    "<li>⌫ BACKSPACE — panic stop all sounds</li><li>ESC — panic stop all sounds</li>" +
+    "<li>↑ / ↓ — move standby (unlocked only)</li>" +
+    "<li>Ctrl/⌘+Z — undo last GO in Show · undo cue edit elsewhere · Shift for redo</li>" +
     "<li>Tile keys — set per sound in its cogwheel options</li></ul></div>";
 
   html += '<div class="card"><h2>Show mode &amp; lock</h2>' +
@@ -471,23 +775,19 @@ function pageOptions(selected) {
 function renderAddDialog() {
   var defaultPage = typeof selectedPage === "string" && selectedPage !== "all" && selectedPage !== "unfiled"
     ? selectedPage : "";
-  var html = '<div class="overlay" data-action="close-dialog"><div class="dialog" role="dialog" aria-modal="true" aria-label="Add sounds">';
-  html += '<div class="row"><h2 class="grow">Add sounds</h2>' +
-    '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close add sounds">✕</button></div>';
+  var html = '<div class="overlay" data-action="close-dialog"><div class="dialog" role="dialog" aria-modal="true" aria-label="Add audio">';
+  html += '<div class="row"><h2 class="grow">⬆ Add audio</h2>' +
+    '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close add audio">✕</button></div>';
   html += '<label class="field">Put them on page<select id="add-page">' + pageOptions(defaultPage) + "</select></label>";
   html += "<h3>From this device</h3>" +
-    '<p class="small dim">MP3, WAV, M4A, OGG and friends, any size. Files stay on this device ' +
-    "and play from here — no upload, no 25 MB cap, works offline." +
+    '<p class="small dim">Audio (MP3, WAV, M4A, OGG), any size. MP4/MOV/WebM files work too — ' +
+    "only their audio track plays. Files stay on this device and play from here — no upload, " +
+    "no 25 MB cap, works offline." +
     (storageInfo ? " " + fmtFileSize(storageInfo.available) + " of browser storage free." : "") + "</p>";
-  html += '<div class="dropzone" id="dropzone"><p class="small dim">Drag sound files here, or</p>' +
-    '<label class="pill accent" style="display:inline-block">Choose sound files' +
-    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose sound files from this device"></label></div>';
-  html += "<h3>From GitHub</h3>" +
-    '<p class="small dim">Paste a raw file link from the live-cue-board repo, or — for files over ' +
-    "100 MB — a Release download or Git LFS media link. GitHub sounds stream, so they need internet.</p>" +
-    '<div class="row"><input type="url" class="text grow" id="add-github-url" placeholder="Paste GitHub raw / LFS / Release link" aria-label="GitHub sound link">' +
-    '<button type="button" class="pill standby" data-action="add-github">Add GitHub sound</button></div>';
-  if (busy) html += '<p class="mono small" aria-live="polite" style="color:var(--standby-ink)">' + esc(busy) + "</p>";
+  html += '<div class="dropzone" id="dropzone"><p class="small dim">⬆ Drag audio files here, or</p>' +
+    '<label class="pill accent" style="display:inline-block">Choose audio files' +
+    '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose audio files from this device"></label></div>';
+  if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
   dialogErrors.forEach(function (err) {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";
   });
@@ -523,17 +823,12 @@ function renderOptionsDialog(sound) {
   if (missingLocal.has(sound.id)) {
     html += '<p class="error" role="alert">This file is not on this device yet. Re-link it below to play it here.</p>';
   }
-  if (sound.sourceType === "github" && sound.sourceUrl) {
-    html += '<p class="small dim" style="word-break:break-all">' + esc(sound.sourceUrl) + "</p>";
-  }
   html += '<div class="row"><label class="pill" style="display:inline-block">' +
     (missingLocal.has(sound.id) ? "Re-link file on this device" : "Use file from this device") +
     '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" data-action-change="replace-local" data-id="' +
     esc(sound.id) + '" style="display:none" aria-label="Choose a local file for ' + esc(sound.title) + '"></label>' +
     '<span class="small dim">Any size — stays on this device, plays offline.</span></div>';
-  html += '<div class="row" style="margin-top:0.5rem"><input type="url" class="text grow" id="opt-github-url" placeholder="Paste GitHub raw / LFS / Release link" aria-label="GitHub link for ' + esc(sound.title) + '">' +
-    '<button type="button" class="pill" data-action="replace-github" data-id="' + esc(sound.id) + '">Use GitHub link</button></div>';
-  if (busy) html += '<p class="mono small" aria-live="polite" style="color:var(--standby-ink)">' + esc(busy) + "</p>";
+  if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
   dialogErrors.forEach(function (err) {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";
   });
@@ -557,7 +852,7 @@ function render() {
   else html += renderSettings();
   html += "</div>";
   if (!state.locked && view !== "show") {
-    html += '<button type="button" class="add-fab" data-action="open-add" aria-label="Add sounds">+</button>';
+    html += '<button type="button" class="add-fab" data-action="open-add" aria-label="Add audio">+</button>';
   }
   if (statusMsg) {
     html += '<div class="toast" role="status"><span class="grow">' + esc(statusMsg) + "</span>" +
@@ -568,6 +863,7 @@ function render() {
     var sound = soundById(dialog.soundId);
     if (sound) html += renderOptionsDialog(sound);
   }
+  if (helpOpen) html += renderHelp();
   app.innerHTML = html;
   var dropzone = $("#dropzone");
   if (dropzone) {

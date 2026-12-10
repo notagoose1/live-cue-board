@@ -18,6 +18,73 @@ function twoStep(key, fn) {
 }
 var holdTimer = null;
 
+// Header Shows tab + ? help walkthrough (same as the hosted app).
+function closeShowsMenu() {
+  showsMenuOpen = false;
+  showsMenuError = null;
+  if (confirmAction && confirmAction.indexOf("delete-show-menu:") === 0) {
+    confirmAction = null;
+  }
+}
+function createShowFromMenu() {
+  if (state.locked) return;
+  var name = fieldValue("new-show-name-menu").trim().slice(0, 80);
+  if (!name) {
+    showsMenuError = "Give the new show a name first.";
+    render();
+    var input = document.getElementById("new-show-name-menu");
+    if (input) input.focus();
+    return;
+  }
+  var newShow = { id: uid("show"), name: name };
+  state.shows.push(newShow);
+  clearShowRuntime();
+  state.selectedShowId = newShow.id;
+  closeShowsMenu();
+  save(); render();
+  showStatus("Created “" + name + "”.");
+}
+function deleteShowById(id) {
+  var target = state.shows.find(function (s) { return s.id === id; });
+  if (!target) return;
+  var wasCurrent = state.selectedShowId === id;
+  state.cues = state.cues.filter(function (c) { return c.showId !== id; });
+  state.shows = state.shows.filter(function (s) { return s.id !== id; });
+  delete state.standbyByShow[id];
+  if (wasCurrent) {
+    clearShowRuntime();
+    state.selectedShowId = state.shows.length ? state.shows[0].id : null;
+  }
+  save(); render();
+  showStatus("Deleted show “" + target.name + "”. Library sounds were kept.");
+}
+function goToHelpStep(index) {
+  helpStep = Math.min(HELP_STEPS.length - 1, Math.max(0, index));
+  var step = HELP_STEPS[helpStep];
+  if (step && step.view &&
+      !(state.locked && (step.view === "setup" || step.view === "settings"))) {
+    view = step.view;
+    if (step.setupTab) setupTab = step.setupTab;
+    if (view === "show" && state.settings.autoLockOnShow) state.locked = true;
+    save();
+  }
+  render();
+}
+
+document.addEventListener("submit", function (event) {
+  if (event.target.getAttribute("data-form") === "create-show-menu") {
+    event.preventDefault();
+    createShowFromMenu();
+  }
+});
+// Tapping outside the Shows panel closes it, like the hosted app.
+document.addEventListener("pointerdown", function (event) {
+  if (showsMenuOpen && !event.target.closest(".shows-wrap")) {
+    closeShowsMenu();
+    render();
+  }
+});
+
 document.addEventListener("click", function (event) {
   var target = event.target.closest("[data-action]");
   if (!target) return;
@@ -37,6 +104,48 @@ document.addEventListener("click", function (event) {
       if (view === "show" && state.settings.autoLockOnShow) state.locked = true;
       save(); render();
       break;
+    case "shows-toggle":
+      if (showsMenuOpen) closeShowsMenu();
+      else { showsMenuOpen = true; showsMenuError = null; helpOpen = false; }
+      render();
+      break;
+    case "shows-close": closeShowsMenu(); render(); break;
+    case "switch-show": {
+      var targetShow = state.shows.find(function (s) { return s.id === id; });
+      if (!targetShow) break;
+      var changed = state.selectedShowId !== id;
+      if (changed) clearShowRuntime();
+      state.selectedShowId = id;
+      closeShowsMenu();
+      save(); render();
+      if (changed) showStatus("Switched to “" + targetShow.name + "”.");
+      break;
+    }
+    case "delete-show-menu":
+      if (!state.locked) { confirmAction = "delete-show-menu:" + id; render(); }
+      break;
+    case "keep-show": confirmAction = null; render(); break;
+    case "confirm-delete-show":
+      confirmAction = null;
+      if (!state.locked) deleteShowById(id);
+      break;
+    case "help-open":
+      closeShowsMenu();
+      helpOpen = true; helpStep = 0; render();
+      break;
+    case "help-close": helpOpen = false; render(); break;
+    case "help-back": goToHelpStep(helpStep - 1); break;
+    case "help-next":
+      if (helpStep >= HELP_STEPS.length - 1) { helpOpen = false; render(); }
+      else goToHelpStep(helpStep + 1);
+      break;
+    case "help-step": goToHelpStep(Number(id) || 0); break;
+    case "help-action":
+      if (id === "shows") { showsMenuOpen = true; showsMenuError = null; render(); }
+      else if (id === "add-sounds" && !state.locked) {
+        dialog = { type: "add" }; dialogErrors = []; refreshStorage(); render();
+      }
+      break;
     case "theme":
       state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
       save(); render();
@@ -49,7 +158,17 @@ document.addEventListener("click", function (event) {
       break;
     case "panic": panicStop(); break;
     case "go": go(); break;
+    case "undo-go": undoLastGo(); break;
+    case "tc-toggle":
+      if (timecode.running) pauseTimecode(); else startTimecode();
+      render();
+      break;
+    case "tc-reset": resetTimecode(); break;
     case "reset-show": resetShow(); break;
+    case "lock-show":
+      state.locked = true; save(); render();
+      showStatus("Show locked. Editing is off; GO, tiles, and Stop all still work.");
+      break;
     case "lock-now":
       state.locked = true; view = "show"; save(); render();
       showStatus("Show locked. Editing is off; GO, tiles, and Stop all still work.");
@@ -87,11 +206,11 @@ document.addEventListener("click", function (event) {
           fireCue(cue, idx, 0);
         }
       } else {
-        setStandby(cue.id); render();
+        jumpStandby(cue.id);
       }
       break;
     }
-    case "standby-here": setStandby(id); render(); break;
+    case "standby-here": jumpStandby(id); break;
     case "cue-up": moveCue(id, -1); break;
     case "cue-down": moveCue(id, 1); break;
     case "add-cue": addCue(id, null); break;
@@ -180,41 +299,6 @@ document.addEventListener("click", function (event) {
       if (clearSound) { clearSound.hotkey = null; save(); render(); }
       break;
     }
-    case "add-github": {
-      var pageId = fieldValue("add-page") || null;
-      addGitHubSound(fieldValue("add-github-url"), pageId).then(function (err) {
-        if (err) { dialogErrors = [err]; render(); }
-        else { dialog = null; render(); }
-      });
-      break;
-    }
-    case "replace-github": {
-      var repSound = soundById(id);
-      if (!repSound) break;
-      var parsed;
-      try {
-        parsed = window.LCBGitHub.parseGitHubSoundUrl(fieldValue("opt-github-url"));
-      } catch (err) {
-        dialogErrors = [err.message]; render(); break;
-      }
-      busy = "Checking GitHub link…"; render();
-      Promise.all([probeDuration(parsed.url, 4000),
-        window.LCBGitHub.probeRemoteSize(parsed.url)]).then(function (r) {
-        repSound.sourceType = "github";
-        repSound.sourceUrl = parsed.url;
-        repSound.localKey = null;
-        repSound.projectFile = null;
-        repSound.fileName = parsed.fileName;
-        repSound.mimeType = parsed.mimeType;
-        repSound.fileSize = r[1];
-        repSound.durationSec = r[0];
-        missingLocal.delete(repSound.id);
-        busy = null; dialogErrors = [];
-        save(); render();
-        showStatus("“" + repSound.title + "” now streams from GitHub.");
-      });
-      break;
-    }
     case "create-page": {
       var pageName = fieldValue("new-page-name").trim();
       if (!pageName) { showStatus("Give the page a name first."); break; }
@@ -242,11 +326,13 @@ document.addEventListener("click", function (event) {
       if (!showName) { showStatus("Give the show a name first."); break; }
       var newShow = { id: uid("show"), name: showName };
       state.shows.push(newShow);
+      clearShowRuntime();
       state.selectedShowId = newShow.id;
       save(); render();
       break;
     }
     case "open-show":
+      if (state.selectedShowId !== id) clearShowRuntime();
       state.selectedShowId = id; save(); view = "show"; render();
       break;
     case "rename-show": {
@@ -279,14 +365,7 @@ document.addEventListener("click", function (event) {
       break;
     }
     case "delete-show":
-      twoStep("delete-show:" + id, function () {
-        state.cues = state.cues.filter(function (c) { return c.showId !== id; });
-        state.shows = state.shows.filter(function (s) { return s.id !== id; });
-        if (state.selectedShowId === id) {
-          state.selectedShowId = state.shows.length ? state.shows[0].id : null;
-        }
-        save(); render();
-      });
+      twoStep("delete-show:" + id, function () { deleteShowById(id); });
       break;
     case "export-show": exportShow(); break;
   }
@@ -318,9 +397,6 @@ document.addEventListener("change", function (event) {
   var action = target.getAttribute("data-action-change");
   var id = target.getAttribute("data-id");
   switch (action) {
-    case "select-show":
-      state.selectedShowId = target.value; save(); render();
-      break;
     case "add-local-files": {
       var pageId = fieldValue("add-page") || null;
       addLocalFiles(Array.from(target.files || []), pageId).then(function (errors) {
@@ -453,9 +529,33 @@ document.addEventListener("keydown", function (event) {
     return;
   }
 
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+  // Escape closes help / the Shows panel first, like the hosted app;
+  // Space does not fire GO while help is open.
+  if (event.key === "Escape" && (helpOpen || showsMenuOpen)) {
     event.preventDefault();
-    if (event.shiftKey) applyRedo(); else applyUndo();
+    if (showsMenuOpen) closeShowsMenu();
+    else helpOpen = false;
+    render();
+    return;
+  }
+  if (helpOpen && event.code === "Space") return;
+
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !typing) {
+    event.preventDefault();
+    if (view === "show" && undoGo && !event.shiftKey) undoLastGo();
+    else if (event.shiftKey) applyRedo();
+    else applyUndo();
+    return;
+  }
+  // Enter reverses an accidental GO in Show view. It is swallowed
+  // even when there is nothing to undo, so a focused GO button can
+  // never be re-fired by Enter. Dialogs and typing keep their Enter.
+  if (event.key === "Enter" && view === "show" && !typing && !dialog &&
+      !helpOpen && !showsMenuOpen &&
+      !(target && target.isContentEditable) &&
+      !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    if (!event.repeat && undoGo) undoLastGo();
     return;
   }
   if (typing || dialog) return;
@@ -477,10 +577,10 @@ document.addEventListener("keydown", function (event) {
     var idx = list.findIndex(function (c) { return c.id === standbyId(); });
     var nextIdx = Math.min(list.length - 1, Math.max(0,
       idx + (event.key === "ArrowDown" ? 1 : -1)));
-    if (list[nextIdx]) { setStandby(list[nextIdx].id); render(); }
+    if (list[nextIdx]) jumpStandby(list[nextIdx].id);
     return;
   }
-  if ((view === "show" || view === "board") && !event.ctrlKey &&
+  if ((view === "show" || view === "board") && !helpOpen && !event.ctrlKey &&
       !event.metaKey && !event.altKey && !event.repeat && event.key.length === 1) {
     var hotSound = state.sounds.find(function (x) {
       return x.hotkey === event.key.toUpperCase();

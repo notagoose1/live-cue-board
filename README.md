@@ -66,9 +66,16 @@ in the header shows **● Offline ready** and how many sounds play offline.
 
 ## Using it
 
+- **Shows** (top corner) — switch, create, or delete shows from
+  anywhere. Deleting a show removes its cue list; library sounds stay.
+- **? Help** (top corner) — a step-by-step walkthrough of the app;
+  each step opens the part it describes.
 - **Show** — GO (or Spacebar) fires the standby cue in order.
-  **Backspace / Escape** panic-stops everything. Lock the show so
-  editing can't be tapped mid-performance; hold to unlock.
+  **Enter** undoes the last GO if a cue fires by accident.
+  **Backspace / Escape** panic-stops everything. The cue-control
+  panel shows the show **timecode** (starts on the first GO;
+  **Reset TC** zeroes just the clock). Lock the show so editing
+  can't be tapped mid-performance; hold to unlock.
 - **Soundboard** — tap tiles to play/stop. Each tile's **⚙ cogwheel**
   sets its name, volume, page, trigger key, and source.
 - **Setup** — build the cue list (sound, wait, manual hold, fade, stop,
@@ -79,14 +86,11 @@ in the header shows **● Offline ready** and how many sounds play offline.
 
 ### Big sounds
 
-- **From this device** (main path): any size, stored in the browser on
-  that device, plays offline. The only limit is the device/browser
-  storage actually free — the app shows it and warns only then.
-- **From GitHub**: paste a raw file link from this repo
-  (`raw.githubusercontent.com/.../sounds/big-hit.wav`). Repo files are
-  limited to 100 MB by GitHub; for bigger files attach them to a
-  **Release** (up to 2 GB) or use **Git LFS**, and paste the Release
-  download / LFS media link. GitHub sounds stream, so they need internet.
+Adding sounds is **file-only**. **From this device**: any size, stored
+in the browser on that device, plays offline. The only limit is the
+device/browser storage actually free — the app shows it and warns
+only then. MP4/MOV/WebM files work too — only their audio track
+plays; the app is audio-only.
 
 ## Editing the files (no rebuild)
 
@@ -109,7 +113,7 @@ edits appear live. Grouped layout, one clear job per folder/file:
 | `js/views.js` | Rendering show/board/setup/settings/dialogs | App code |
 | `js/controls.js` | Buttons, keyboard, startup | App code |
 | `js/device-storage.js` | On-device storage (IndexedDB + localStorage) | App code |
-| `js/github-sounds.js` | GitHub link parsing | App code |
+| `js/file-helpers.js` | Audio file types (MP4/MOV/WebM = audio only) | App code |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Installable PWA + offline caching | Bump `CACHE_VERSION` in `sw.js` after changing app code |
 
 Notes:

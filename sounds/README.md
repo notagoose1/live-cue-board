@@ -16,17 +16,8 @@ this folder at load, on **⟳ Rescan files**, and by a light poll when
 served over http(s), so edits appear live. A project sound that has
 loaded once is cached and keeps playing offline.
 
-You can also add a repo sound in the app with **Add sounds → From
-GitHub**, pasting its raw link, for example:
-
-`https://raw.githubusercontent.com/<you>/live-cue-board/main/sounds/big-hit.wav`
-
-Notes:
-
-- GitHub repo files must be **100 MB or smaller**. For bigger files, attach
-  them to a GitHub **Release** (up to 2 GB per file) or track them with
-  **Git LFS**, and paste the Release download / LFS media link instead.
-- GitHub sounds stream when played, so they need internet.
-- For offline shows, prefer **From this device** in the app: the file is
-  stored on the device at any size and plays with no network. Those files
-  do not need to live in this folder.
+Adding sounds in the app is file-only: **Add audio → From this
+device** stores the file on that device at any size and plays it with
+no network. Those files do not need to live in this folder. This
+folder is for project sounds that ship with the app itself.
+MP4/MOV/WebM files play just their audio track.

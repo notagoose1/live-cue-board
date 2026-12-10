@@ -8,7 +8,7 @@
 // - Project sound files (sounds/*): cache-first once fetched, so a sound
 //   that has loaded once keeps playing with no network.
 // Bump CACHE_VERSION when you change the app code files.
-var CACHE_VERSION = "live-cue-board-v2";
+var CACHE_VERSION = "live-cue-board-v4";
 var SHELL = [
   "./",
   "index.html",
@@ -17,7 +17,7 @@ var SHELL = [
   "theme/theme.css",
   "css/app.css",
   "js/device-storage.js",
-  "js/github-sounds.js",
+  "js/file-helpers.js",
   "js/app-state.js",
   "js/playback.js",
   "js/library-and-cues.js",
@@ -64,7 +64,7 @@ self.addEventListener("fetch", function (event) {
   var request = event.request;
   if (request.method !== "GET") return;
   var url = new URL(request.url);
-  if (url.origin !== self.location.origin) return; // GitHub sounds stream direct
+  if (url.origin !== self.location.origin) return; // legacy linked sounds stream direct
 
   if (isEditableProjectFile(url)) {
     // Network-first: file edits appear without a rebuild; cache is the

@@ -83,7 +83,7 @@
     return new Error(
       file.name + " is " + fmtFileSize(file.size) +
       ", but this device/browser only has " + fmtFileSize(available) +
-      " of storage free. Free up space, or host it on GitHub (Release/LFS) and add the link instead."
+      " of storage free. Free up space on this device, then add the file again."
     );
   }
 

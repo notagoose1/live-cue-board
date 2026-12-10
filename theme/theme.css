@@ -1,7 +1,9 @@
 /* ============================================================
    Live Cue Board themes — safe to edit.
    Change any color below and reload. Dark is the backstage
-   default; light is for setup in a bright room.
+   default; light is for setup in a bright room. These tokens
+   match the hosted Follies Soundboard app: near-black console,
+   signal green for GO, amber for standby, red for stop.
    ============================================================ */
 :root,
 :root[data-theme="dark"] {
@@ -19,7 +21,7 @@
   --standby-ink: #f5b301;
   --on-standby: #2a1d00;
   --stop: #ff5147;        /* panic stop */
-  --radius: 14px;
+  --radius: 12px;
 }
 
 :root[data-theme="light"] {
@@ -37,5 +39,5 @@
   --standby-ink: #92400e;
   --on-standby: #2a1d00;
   --stop: #dc2626;
-  --radius: 14px;
+  --radius: 12px;
 }

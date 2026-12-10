@@ -18,6 +18,8 @@ function panicStop() {
   activeWait = null;
   pendingAuto = null;
   pendingFollow = [];
+  undoGo = null;
+  pauseTimecode();
   render();
 }
 function fadeInstance(key, toLevel, seconds) {
@@ -52,7 +54,7 @@ function playInstance(key, cueId, sound, title, level, loop) {
     if (inst) { inst.el.pause(); if (inst.fadeTimer) clearInterval(inst.fadeTimer); }
     var el = new Audio(src);
     el.preload = "auto";
-    inst = { el: el, src: src, soundId: sound.id, cueId: cueId, title: title, level: level, fadeTimer: null };
+    inst = { key: key, el: el, src: src, soundId: sound.id, cueId: cueId, title: title, level: level, fadeTimer: null };
     instances.set(key, inst);
     el.addEventListener("ended", function () {
       removeInstance(key);
@@ -78,6 +80,9 @@ function playInstance(key, cueId, sound, title, level, loop) {
   }
   if (inst.fadeTimer) clearInterval(inst.fadeTimer);
   inst.fadeTimer = null;
+  inst.key = key;
+  inst.cueId = cueId;
+  inst.soundId = sound.id;
   inst.title = title;
   inst.level = level;
   inst.el.loop = !!loop;
@@ -100,7 +105,7 @@ function settleAfter(cue, index, depth) {
     fireCue(next, index + 1, depth + 1);
   } else if (cue.followMode === "wait") {
     setStandby(next.id);
-    pendingAuto = { cueId: next.id, endsAt: Date.now() + cue.followWaitSec * 1000 };
+    pendingAuto = { cueId: next.id, endsAt: Date.now() + cue.followWaitSec * 1000, totalSec: cue.followWaitSec };
     setTimeout(checkTimers, cue.followWaitSec * 1000 + 20);
     render();
   } else if (cue.followMode === "follow") {
@@ -110,7 +115,7 @@ function settleAfter(cue, index, depth) {
       pendingFollow.push({ instanceKey: "cue:" + cue.id, nextCueId: next.id });
       render();
     } else if (cue.kind === "fade") {
-      pendingAuto = { cueId: next.id, endsAt: Date.now() + cue.fadeSec * 1000 };
+      pendingAuto = { cueId: next.id, endsAt: Date.now() + cue.fadeSec * 1000, totalSec: cue.fadeSec };
       setTimeout(checkTimers, cue.fadeSec * 1000 + 20);
       render();
     } else {
@@ -137,7 +142,7 @@ function fireCue(cue, index, depth) {
     settleAfter(cue, index, depth);
   } else if (cue.kind === "wait") {
     setStandby(cue.id);
-    activeWait = { cueId: cue.id, endsAt: Date.now() + (cue.waitSec || 1) * 1000 };
+    activeWait = { cueId: cue.id, endsAt: Date.now() + (cue.waitSec || 1) * 1000, totalSec: cue.waitSec || 1 };
     setTimeout(checkTimers, (cue.waitSec || 1) * 1000 + 20);
     render();
   } else if (cue.kind === "manual") {
@@ -192,18 +197,36 @@ setInterval(function () {
       bar.style.width = Math.min(100, inst.el.currentTime / inst.el.duration * 100) + "%";
     }
   });
-  var cd = $("[data-countdown]");
-  if (cd) {
-    var ends = activeWait ? activeWait.endsAt : pendingAuto ? pendingAuto.endsAt : null;
-    if (ends) cd.textContent = Math.max(0, (ends - Date.now()) / 1000).toFixed(1) + "s";
-  }
+  var timer = activeWait || pendingAuto;
+  document.querySelectorAll("[data-countdown]").forEach(function (cd) {
+    if (timer) cd.textContent = Math.max(0, (timer.endsAt - Date.now()) / 1000).toFixed(1) + "s";
+  });
+  document.querySelectorAll("[data-countdown-bar]").forEach(function (bar) {
+    if (timer && timer.totalSec > 0) {
+      bar.style.width = Math.min(100, Math.max(0,
+        (timer.endsAt - Date.now()) / (timer.totalSec * 1000) * 100)) + "%";
+    }
+  });
+  document.querySelectorAll("[data-timecode]").forEach(function (el) {
+    el.textContent = fmtTimecode(timecodeMsAt());
+  });
 }, 100);
 
 function go() {
-  if (activeWait) { completeWait(); return; }
+  if (activeWait) {
+    var waitCue = cues().find(function (c) { return c.id === activeWait.cueId; });
+    if (waitCue) captureUndoGo(waitCue);
+    startTimecode();
+    completeWait();
+    return;
+  }
   var list = cues();
   var idx = list.findIndex(function (c) { return c.id === standbyId(); });
-  if (list[idx]) fireCue(list[idx], idx, 0);
+  if (list[idx]) {
+    captureUndoGo(list[idx]);
+    startTimecode();
+    fireCue(list[idx], idx, 0);
+  }
 }
 function toggleTile(sound) {
   var key = "sound:" + sound.id;
@@ -212,7 +235,133 @@ function toggleTile(sound) {
 }
 function resetShow() {
   panicStop();
+  timecode = { running: false, startedAt: null, accumulatedMs: 0 };
   var list = cues();
   setStandby(list.length ? list[0].id : null, false);
   render();
+}
+
+// ---------- timecode ----------
+// Starts on the first GO. Reset TC zeroes just the clock, without
+// touching standby or playing cues: a running clock keeps running
+// from zero, a paused one stays paused at zero.
+function timecodeMsAt(at) {
+  var when = at == null ? Date.now() : at;
+  return timecode.accumulatedMs +
+    (timecode.running && timecode.startedAt != null
+      ? Math.max(0, when - timecode.startedAt) : 0);
+}
+function startTimecode() {
+  if (!timecode.running) {
+    timecode = { running: true, startedAt: Date.now(), accumulatedMs: timecode.accumulatedMs };
+  }
+}
+function pauseTimecode() {
+  if (timecode.running && timecode.startedAt != null) {
+    timecode = {
+      running: false, startedAt: null,
+      accumulatedMs: timecode.accumulatedMs + Math.max(0, Date.now() - timecode.startedAt),
+    };
+  }
+}
+function resetTimecode() {
+  var now = Date.now();
+  timecode = {
+    running: timecode.running,
+    startedAt: timecode.running ? now : null,
+    accumulatedMs: 0,
+  };
+  render();
+}
+
+// ---------- undo GO (Enter) ----------
+// Snapshot everything a GO is about to change, so an accidental
+// GO can be reversed: standby, timers, playing cue sounds, and
+// the timecode all go back to how they were before it fired.
+function captureUndoGo(cue) {
+  var s = show();
+  if (!s) return;
+  undoGo = {
+    showId: s.id,
+    cueId: cue.id,
+    cueNumber: cue.number,
+    cueTitle: cue.title,
+    standbyId: standbyId(),
+    finished: finished,
+    activeWait: activeWait ? Object.assign({}, activeWait) : null,
+    pendingAuto: pendingAuto ? Object.assign({}, pendingAuto) : null,
+    pendingFollow: pendingFollow.slice(),
+    instances: Array.from(instances.values())
+      .filter(function (inst) { return inst.key.indexOf("cue:") === 0; })
+      .map(function (inst) {
+        return {
+          key: inst.key, cueId: inst.cueId, soundId: inst.soundId,
+          title: inst.title, level: inst.level, loop: inst.el.loop,
+          currentTime: inst.el.currentTime, duration: inst.el.duration,
+          paused: inst.el.paused,
+        };
+      }),
+    timecode: Object.assign({}, timecode),
+    capturedAt: Date.now(),
+  };
+}
+function undoLastGo() {
+  var snapshot = undoGo;
+  var s = show();
+  if (!snapshot || !s || snapshot.showId !== s.id) return;
+  var elapsedMs = Math.max(0, Date.now() - snapshot.capturedAt);
+  Array.from(instances.keys()).forEach(function (key) {
+    if (key.indexOf("cue:") === 0) stopInstance(key);
+  });
+  activeWait = snapshot.activeWait
+    ? Object.assign({}, snapshot.activeWait, { endsAt: snapshot.activeWait.endsAt + elapsedMs })
+    : null;
+  pendingAuto = snapshot.pendingAuto
+    ? Object.assign({}, snapshot.pendingAuto, { endsAt: snapshot.pendingAuto.endsAt + elapsedMs })
+    : null;
+  pendingFollow = snapshot.pendingFollow.slice();
+  if (activeWait) setTimeout(checkTimers, Math.max(0, activeWait.endsAt - Date.now()) + 20);
+  if (pendingAuto) setTimeout(checkTimers, Math.max(0, pendingAuto.endsAt - Date.now()) + 20);
+  timecode = Object.assign({}, snapshot.timecode);
+  setStandby(snapshot.standbyId, snapshot.finished);
+  snapshot.instances.forEach(function (saved) {
+    var sound = soundById(saved.soundId);
+    if (!sound) return;
+    var startAt = saved.currentTime + (saved.paused ? 0 : elapsedMs / 1000);
+    if (!saved.loop && isFinite(saved.duration) && saved.duration > 0 &&
+        startAt >= saved.duration) return;
+    if (saved.loop && isFinite(saved.duration) && saved.duration > 0) {
+      startAt %= saved.duration;
+    }
+    playInstance(saved.key, saved.cueId, sound, saved.title, saved.level, saved.loop);
+    var restored = instances.get(saved.key);
+    if (restored) {
+      try { restored.el.currentTime = startAt; } catch (e) {}
+      if (saved.paused) restored.el.pause();
+    }
+  });
+  undoGo = null;
+  playError = null;
+  render();
+  showStatus("Undid GO. Standby is back on cue " + snapshot.cueNumber +
+    " \u201c" + snapshot.cueTitle + "\u201d.");
+}
+// Manual standby jump: pending timers and the undo-GO snapshot no
+// longer describe this position, so they are cleared.
+function jumpStandby(id) {
+  activeWait = null;
+  pendingAuto = null;
+  pendingFollow = [];
+  undoGo = null;
+  setStandby(id);
+  render();
+}
+// Switching shows: timers, undo GO, and the clock start clean.
+function clearShowRuntime() {
+  activeWait = null;
+  pendingAuto = null;
+  pendingFollow = [];
+  undoGo = null;
+  finished = false;
+  timecode = { running: false, startedAt: null, accumulatedMs: 0 };
 }

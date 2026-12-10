@@ -7,7 +7,7 @@
 // the device and override these starting defaults.
 // ============================================================
 window.LIVE_CUE_BOARD_CONFIG = {
-  // Shown in the browser tab and at the top of the app.
+  // Shown in the browser tab.
   appName: "Live Cue Board",
 
   // "dark" (backstage-friendly) or "light".

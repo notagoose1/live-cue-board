@@ -42,38 +42,6 @@ function addLocalFiles(files, pageId) {
     return errors;
   });
 }
-function addGitHubSound(rawUrl, pageId) {
-  var parsed;
-  try {
-    parsed = window.LCBGitHub.parseGitHubSoundUrl(rawUrl);
-  } catch (err) {
-    return Promise.resolve(err.message);
-  }
-  busy = "Checking GitHub sound: " + parsed.fileName + "…";
-  render();
-  return Promise.all([
-    probeDuration(parsed.url, 4000),
-    window.LCBGitHub.probeRemoteSize(parsed.url),
-  ]).then(function (results) {
-    state.sounds.push({
-      id: uid("sound"), title: titleFromFileName(parsed.fileName),
-      sourceType: "github", sourceUrl: parsed.url, localKey: null,
-      projectFile: null, fileSize: results[1], mimeType: parsed.mimeType,
-      fileName: parsed.fileName, durationSec: results[0],
-      volume: state.settings.defaultSoundVolume,
-      pageId: pageId || null, hotkey: null,
-    });
-    busy = null;
-    save();
-    showStatus("Added “" + titleFromFileName(parsed.fileName) + "” from GitHub" +
-      (results[1] ? " (" + fmtFileSize(results[1]) + ")" : "") + ". It streams when played.");
-    return null;
-  }).catch(function (err) {
-    busy = null;
-    render();
-    return err && err.message ? err.message : "Could not add that GitHub sound.";
-  });
-}
 function refreshStorage() {
   window.LCBStorage.storageEstimate().then(function (info) {
     storageInfo = info;
@@ -221,7 +189,7 @@ function importBundle(bundle, projectFile) {
       if (existing) { soundIdByKey[bs.key] = existing.id; return; }
       var sound = {
         id: uid("sound"), title: bs.title,
-        sourceType: bs.sourceType || (bs.dataBase64 ? "local" : "github"),
+        sourceType: bs.sourceType || "local",
         sourceUrl: bs.sourceUrl || null, localKey: bs.localKey || null,
         projectFile: bs.projectFile || null, fileSize: bs.fileSize || null,
         mimeType: bs.mimeType || "audio/mpeg", fileName: bs.fileName,
@@ -245,6 +213,14 @@ function importBundle(bundle, projectFile) {
           sound.localKey,
           new File([blob], sound.fileName, { type: sound.mimeType }),
           sound.mimeType, 0);
+      }
+      if (sound.sourceType === "github") {
+        // File-only import: an older GitHub-linked entry becomes a
+        // local reference to re-link from a file on this device.
+        sound.sourceType = "local";
+        sound.sourceUrl = null;
+        sound.localKey = uid("local");
+        // Counted as missing by the local check below.
       }
       state.sounds.push(sound);
       soundIdByKey[bs.key] = sound.id;
@@ -274,7 +250,7 @@ function importBundle(bundle, projectFile) {
     var newCues = (bundle.cues || []).map(function (bc) {
       return {
         id: uid("cue"), showId: target.id,
-        number: String(bc.number || "1"), kind: bc.kind || "sound",
+        number: String(bc.number || "1"), kind: bc.kind === "video" ? "sound" : (bc.kind || "sound"),
         title: bc.title || "Cue", note: bc.note || "",
         soundId: bc.soundKey != null ? (soundIdByKey[bc.soundKey] || null) : null,
         targetCueId: null,
@@ -305,6 +281,7 @@ function importShowFile(file) {
     return importBundle(JSON.parse(text), null);
   }).then(function (result) {
     busy = null;
+    clearShowRuntime();
     state.selectedShowId = result.showId;
     save();
     view = "setup"; setupTab = "cues";

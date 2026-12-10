@@ -64,7 +64,7 @@ function applyProjectSounds(index) {
         title: entry.title || titleFromFileName(entry.file.split("/").pop()),
         sourceType: "project", sourceUrl: null, localKey: null,
         projectFile: entry.file, fileSize: entry.fileSize || null,
-        mimeType: window.LCBGitHub.mimeForFileName(entry.file) || "audio/mpeg",
+        mimeType: window.LCBFiles.mimeForFileName(entry.file) || "audio/mpeg",
         fileName: entry.file.split("/").pop(), durationSec: null,
         volume: typeof entry.volume === "number" ? entry.volume : state.settings.defaultSoundVolume,
         pageId: pageId, hotkey: entry.hotkey || null,
@@ -72,7 +72,7 @@ function applyProjectSounds(index) {
       state.sounds.push(sound);
       chain = chain.then(function () {
         var src = soundSrc(sound);
-        return Promise.all([probeDuration(src, 8000), window.LCBGitHub.probeRemoteSize(src)])
+        return Promise.all([probeDuration(src, 8000), window.LCBFiles.probeRemoteSize(src)])
           .then(function (r) {
             sound.durationSec = r[0];
             if (r[1]) sound.fileSize = r[1];
