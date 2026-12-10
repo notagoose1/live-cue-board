@@ -1,7 +1,12 @@
 // Live Cue Board — rendering the show, soundboard, setup, settings, dialogs.
 // ---------- rendering ----------
-var APP_VERSION = "v1.0.1";
+var APP_VERSION = "v1.0.2";
 var CHANGELOG = [
+  { version: "v1.0.2", notes: [
+    "smoother fades and crossfades that hold their loudness",
+    "simpler fade controls with one-tap presets and live preview",
+    "cue edits save themselves; controls refined throughout",
+  ] },
   { version: "v1.0.1", notes: [
     "updated fade options to fade into the next song",
   ] },
@@ -42,20 +47,18 @@ function renderHeader() {
       (disabled ? " \ud83d\udd12" : "") + "</button>";
   });
   html += "</nav>";
-  html += '<span class="offline-badge' + (offlineReady ? " ready" : "") +
-    '" title="Sounds that play with no network">' +
+  html += '<span class="offline-badge net-badge' + (offlineReady ? " ready" : "") +
+    '" title="Sounds that play with no network: ' +
+    counts.ready + "/" + counts.total + '">' +
     (offlineReady ? "\u25cf Offline ready" : online ? "\u25cb Online" : "\u25cb Offline") +
-    (state.sounds.length
-      ? " \u00b7 " + counts.ready + "/" + counts.total + " sounds" +
-        (counts.github ? " \u00b7 " + counts.github + " linked" : "")
-      : "") + "</span>";
+    "</span>";
   // App-folder storage: audio in sounds/, settings in settings/.
   // Chrome needs one folder pick + grant before the app can write there.
   if (folderStatus.supported) {
     if (folderSyncing) {
       html += '<span class="offline-badge" role="status">◌ Connecting folder…</span>';
     } else if (folderReady()) {
-      html += '<span class="offline-badge ready" title="Audio saves in sounds/ and settings save in settings/app-state.js">' +
+      html += '<span class="offline-badge folder-badge ready" title="Audio saves in sounds/ and settings save in settings/app-state.js">' +
         "● Folder: " + esc(folderStatus.name || "connected") +
         (folderStatus.pendingSave ? " · saving…" : "") + "</span>";
     } else if (!state.locked) {
@@ -79,7 +82,9 @@ function renderHeader() {
   html += "</span>";
   html += '<button type="button" class="icon-btn help-btn" data-action="help-open" ' +
     'aria-label="Help — walk through the app" title="Help">?</button>';
-  html += '<button type="button" class="pill" data-action="rescan" title="Re-read config, sounds, shows, and theme from the project files">\u27f3 Rescan files</button>';
+  html += '<button type="button" class="pill rescan-btn" data-action="rescan" ' +
+    'aria-label="Rescan files" title="Rescan files — re-read config, sounds, shows, and theme">' +
+    '\u27f3<span class="rescan-label"> Rescan</span></button>';
   if (installPrompt) {
     html += '<button type="button" class="pill accent" data-action="install">Install app</button>';
   }
@@ -93,8 +98,10 @@ function renderHeader() {
     Math.round(state.settings.masterVolume * 100) +
     '" data-action-input="master-volume" aria-label="Master volume"> ' +
     '<span class="mono" data-master-label>' + Math.round(state.settings.masterVolume * 100) + "%</span></label>";
-  html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">\u25a0 Stop all ' +
-    '<kbd class="kbd-inline">\u232b Backspace</kbd></button>';
+  if (view !== "show") {
+    html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">\u25a0 Stop all ' +
+      '<kbd class="kbd-inline">\u232b Backspace</kbd></button>';
+  }
   html += "</header>";
   if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
   if (playError) html += '<p class="error" role="alert">' + esc(playError) + "</p>";
@@ -194,7 +201,7 @@ var HELP_STEPS = [
   { title: "Set up each cue", points: [
     "Select a cue, then set its number, title, and note — the line or action you listen for.",
     "Sound cues pick their sound and level, and can loop until stopped.",
-    "Save cue when done. Delete cue removes it; Ctrl/⌘+Z undoes cue edits.",
+    "Edits save themselves as you make them. Delete cue removes it; Ctrl/⌘+Z undoes cue edits.",
   ], view: "setup", setupTab: "cues" },
   { title: "Cue types", points: [
     "Sound cues play audio at the level you set. An MP4/MOV file plays just its audio track.",
@@ -202,9 +209,9 @@ var HELP_STEPS = [
     "Loop keeps audio playing until stopped.",
   ], view: "setup", setupTab: "cues" },
   { title: "Fade editor", points: [
-    "Sound cues can fade in when GO fires them, and fade out so the fade lands at the end of the sound.",
-    "Crossfade to next cue fades this song out while the next sound cue fades in. With “when this finishes”, the next song starts early so the two overlap.",
-    "Set fade in / fade out / crossfade seconds in the cue inspector. Set 0 for no fade. The “Crossfade to next song” recipe sets it up for you.",
+    "In a sound cue, tap a preset — No fade, Gentle, Crossfade, Long crossfade — or drag the sliders. Edits save themselves.",
+    "Fade in starts soft when GO fires. Fade out lands at the end of the sound. Crossfade fades this song out while the next fades in, starting early so they overlap.",
+    "Quick chips set 0, 1, 2, 3, 5, or 10 seconds; type an exact number if you need one.",
     "A separate Fade cue turns an earlier playing cue up or down over its fade time.",
   ], view: "setup", setupTab: "cues" },
   { title: "Automation without code", points: [
@@ -327,6 +334,7 @@ function renderCueRow(cue, index, context) {
   }
   if (cue.kind === "fade") html += " · " + fmtSec(cue.fadeSec) + " to " + Math.round(cue.fadeToVolume * 100) + "%";
   if (cue.note) html += " · " + esc(cue.note);
+  html += ' <span class="follow-inline">· ' + followLabel(cue) + "</span>";
   html += "</span></span>";
   html += '<span class="follow-label">' + followLabel(cue) + "</span></button>";
   if (context === "show" && !state.locked && !isStandby) {
@@ -388,10 +396,14 @@ function renderNowPlaying() {
     "NOW PLAYING</p><ul class=\"plain\">";
   instances.forEach(function (inst, key) {
     var paused = inst.el.paused;
+    var fading = inst.fadingTo != null && inst.fadingTo <= 0.001;
     html += '<li class="now-row"><span aria-hidden="true">♫</span>' +
       '<span class="grow now-title">' + esc(inst.title) +
       (inst.el.loop ? ' <span class="dim" aria-label="looping">↻</span>' : "") +
-      '</span><span class="mono small dim" data-elapsed="' + esc(key) + '">' +
+      '<span class="level-meter" aria-hidden="true"><span data-level="' +
+      esc(key) + '" style="width:' + Math.round(inst.level * 100) +
+      '%"></span></span></span>' +
+      '<span class="mono small dim" data-elapsed="' + esc(key) + '">' +
       fmtDuration(inst.el.currentTime) +
       (isFinite(inst.el.duration) && inst.el.duration > 0
         ? " / " + fmtDuration(inst.el.duration) : "") + "</span>" +
@@ -400,8 +412,10 @@ function renderNowPlaying() {
       esc((paused ? "Resume " : "Pause ") + inst.title) + '">' +
       (paused ? "▶" : "❚❚") + "</button>" +
       '<button type="button" class="pill" data-action="instance-fade" ' +
-      'data-id="' + esc(key) + '" aria-label="Fade out ' +
-      esc(inst.title) + '">Fade</button>' +
+      'data-id="' + esc(key) + '" data-fade-btn="' + esc(key) +
+      '" aria-label="Fade out ' + esc(inst.title) + '"' +
+      (fading || paused ? " disabled" : "") + ">" +
+      (fading ? "Fading…" : "Fade out") + "</button>" +
       '<button type="button" class="pill danger" data-action="instance-stop" ' +
       'data-id="' + esc(key) + '" aria-label="Stop ' +
       esc(inst.title) + '">Stop</button></li>';
@@ -712,14 +726,14 @@ function renderSetup() {
         '<button type="button" class="pill accent" data-action="create-show">Create show</button></div>';
       return html;
     }
-    html += '<div class="card"><div class="row"><div class="grow">' +
+    html += '<div class="card"><div class="row add-cue-head"><div class="grow">' +
       "<h2>Add a cue</h2>" +
       '<p class="small dim" style="margin:0">Cues run top to bottom. ' +
       "Pick audio from the board, or add a file from this computer and " +
       "cue it in the same step. MP4/MOV files play their audio track only.</p></div>" +
       '<button type="button" class="pill" data-action="renumber" ' +
       'title="Renumber cues 1, 2, 3 in list order">Renumber 1, 2, 3…</button></div>';
-    html += '<div class="row" style="align-items:flex-end;margin-top:0.5rem">' +
+    html += '<div class="row add-cue-row">' +
       '<label class="field grow" style="margin:0">From the soundboard' +
       '<select id="new-cue-sound" aria-label="Sound for new cue"' +
       (state.sounds.length ? "" : " disabled") + ">" +
@@ -871,6 +885,34 @@ function clearCueDraft(cueId) {
   try { localStorage.removeItem(cueDraftKey(cueId)); } catch (e) {}
 }
 
+// One fade control: big slider, quick chips, exact seconds.
+// The slider covers the useful 0-15s in quarter-second steps so it
+// is easy to land on a value; typing covers anything longer.
+function fadeRow(id, label, hint, value, chipSecs) {
+  var chips = (chipSecs || [0, 0.5, 1, 2, 3, 5, 10]).map(function (sec) {
+    return '<button type="button" class="fade-chip' +
+      (value === sec ? " on" : "") + '" data-action="fade-chip" ' +
+      'data-id="' + id + ":" + sec + '" aria-pressed="' +
+      (value === sec) + '" aria-label="Set ' + label.toLowerCase() +
+      " to " + sec + ' seconds">' + (sec === 0 ? "Off" : sec + "s") +
+      "</button>";
+  }).join("");
+  return '<div class="fade-row"><div class="fade-row-head">' +
+    '<span class="fade-row-label">' + label + "</span>" +
+    '<span class="fade-value mono" data-fade-value="' + id + '">' +
+    (value > 0 ? fmtSec(value) : "Off") + "</span></div>" +
+    '<p class="small dim fade-hint">' + hint + "</p>" +
+    '<div class="fade-row-controls">' +
+    '<input type="range" min="0" max="15" step="0.25" value="' +
+    Math.min(15, value) + '" data-action-input="' + id + '-slider" ' +
+    'aria-label="' + label + ' slider" class="fade-slider">' +
+    '<span class="fade-exact"><input type="text" inputmode="decimal" ' +
+    'id="' + id + '" aria-label="' + label + ' in seconds" value="' +
+    value + '"><span aria-hidden="true">s</span></span></div>' +
+    '<div class="fade-chips" role="group" aria-label="' + label +
+    ' quick set">' + chips + "</div></div>";
+}
+
 function renderCueInspector(cue) {
   var list = cues();
   var draft = readCueDraft(cue.id);
@@ -917,7 +959,7 @@ function renderCueInspector(cue) {
     html += '<p class="small" style="background:var(--surface-2);border-radius:0.5rem;padding:0.5rem 0.75rem;font-weight:700;color:var(--standby-ink)">' +
       "Recovered unsaved edits from last time. Save to keep them.</p>";
   }
-  html += '<p class="small" style="background:var(--surface-2);border-radius:0.5rem;padding:0.6rem 0.75rem;font-weight:700">' +
+  html += '<p class="cue-summary" data-cue-summary>' +
     esc(summary) + "</p>";
 
   html += '<h3 class="inspector-step"><span>1</span> Name it</h3>';
@@ -962,53 +1004,53 @@ function renderCueInspector(cue) {
         "A looping cue never finishes, so “when this finishes” will " +
         "never fire. Pick another option below.</p>";
     }
-    // Fade editor
-    html += '<div class="fade-editor"><p style="font-weight:900;margin:0">Fade editor</p>' +
-      '<p class="small dim" style="margin:0.25rem 0 0">Fade in when GO fires it. ' +
-      "Fade out lands at the end of the sound. Crossfade to next cue fades " +
-      "this song out while the next sound cue fades in — with “when this " +
-      "finishes” below, the next song starts early so they overlap. " +
-      "Set 0 for no fade.</p>" +
+    // Fade editor: presets first, then one clear control per fade.
+    html += '<div class="fade-editor"><div class="row">' +
+      '<p style="font-weight:900;margin:0" class="grow">Fades</p>' +
+      '<span class="small dim">Saves itself</span></div>' +
+      '<div class="fade-presets" role="group" aria-label="Fade presets">' +
+      [["none", "No fade"], ["gentle", "Gentle in + out"],
+       ["crossfade", "Crossfade to next"], ["long", "Long crossfade"]]
+        .map(function (o) {
+          return '<button type="button" class="pill" ' +
+            'data-action="fade-preset" data-id="' + o[0] + '">' +
+            o[1] + "</button>";
+        }).join("") + "</div>" +
       '<div class="fade-visual" aria-hidden="true">' +
-      '<span class="fade-in-shape" style="width:' +
-      Math.min(45, f.fadeInSec * 4) + '%"></span>' +
+      '<span class="fade-in-shape" data-fade-shape="in" style="width:' +
+      Math.min(45, f.fadeInSec * 3) + '%"></span>' +
       '<span class="fade-mid"></span>' +
-      '<span class="fade-out-shape" style="width:' +
-      Math.min(45, Math.max(f.fadeOutSec, f.crossfadeSec || 0) * 4) + '%"></span>' +
-      '<span class="fade-tag" style="left:0.5rem">IN ' + fmtSec(f.fadeInSec) + "</span>" +
-      '<span class="fade-tag" style="right:0.5rem">OUT ' + fmtSec(f.fadeOutSec) + "</span>" +
-      (f.crossfadeSec > 0
-        ? '<span class="fade-tag" style="right:0.5rem;top:auto;bottom:0.3rem">' +
-          "CROSSFADE " + fmtSec(f.crossfadeSec) + "</span>"
-        : "") +
-      "</div>" +
-      '<div class="row" style="align-items:flex-start">' +
-      '<label class="field grow" style="margin:0">Fade in (seconds)' +
-      '<input type="text" inputmode="decimal" id="cue-fade-in" aria-label="Fade in seconds" value="' +
-      f.fadeInSec + '">' +
-      '<input type="range" min="0" max="10" step="0.1" value="' +
-      Math.min(10, f.fadeInSec) + '" data-action-input="cue-fade-in-slider" ' +
-      'aria-label="Fade in slider" style="width:100%"></label>' +
-      '<label class="field grow" style="margin:0">Fade out (seconds)' +
-      '<input type="text" inputmode="decimal" id="cue-fade-out" aria-label="Fade out seconds" value="' +
-      f.fadeOutSec + '">' +
-      '<input type="range" min="0" max="10" step="0.1" value="' +
-      Math.min(10, f.fadeOutSec) + '" data-action-input="cue-fade-out-slider" ' +
-      'aria-label="Fade out slider" style="width:100%"></label></div>' +
-      '<label class="field">Crossfade to next cue (seconds)' +
-      '<input type="text" inputmode="decimal" id="cue-crossfade" ' +
-      'aria-label="Crossfade to next cue in seconds" value="' +
-      (f.crossfadeSec || 0) + '">' +
-      '<input type="range" min="0" max="10" step="0.1" value="' +
-      Math.min(10, f.crossfadeSec || 0) +
-      '" data-action-input="cue-crossfade-slider" ' +
-      'aria-label="Crossfade to next cue slider" style="width:100%"></label>' +
-      (f.loop && f.crossfadeSec > 0
-        ? '<p class="small dim" style="margin:0">Looping cue: crossfade ' +
-          "happens when you fire the next sound cue. It will not start " +
-          "the next cue by itself, because a loop never finishes.</p>"
-        : "") +
-      "</div>";
+      '<span class="fade-out-shape" data-fade-shape="out" style="width:' +
+      Math.min(45, Math.max(f.fadeOutSec, f.crossfadeSec || 0) * 3) +
+      '%"></span>' +
+      '<span class="fade-tag" data-fade-tag="in" style="left:0.5rem">IN ' +
+      fmtSec(f.fadeInSec) + "</span>" +
+      '<span class="fade-tag" data-fade-tag="out" style="right:0.5rem">' +
+      ((f.crossfadeSec || 0) > 0 && f.fadeOutSec <= 0
+        ? "CROSSFADE " + fmtSec(f.crossfadeSec)
+        : "OUT " + fmtSec(f.fadeOutSec)) + "</span></div>" +
+      fadeRow("cue-fade-in", "Fade in",
+        "Starts soft when GO fires this cue.", f.fadeInSec) +
+      fadeRow("cue-fade-out", "Fade out",
+        "Fades so silence lands at the end of the sound.", f.fadeOutSec) +
+      fadeRow("cue-crossfade", "Crossfade to next song",
+        "This song fades out while the next one fades in.", f.crossfadeSec || 0);
+    if (f.fadeOutSec > 0 && (f.crossfadeSec || 0) > 0) {
+      html += '<p class="fade-note">Fade out and crossfade are both on. ' +
+        "With auto-crossfade the crossfade wins; fade out only matters " +
+        "if the next cue never fires.</p>";
+    }
+    if ((f.crossfadeSec || 0) > 0 && f.followMode === "manual" && !f.loop) {
+      html += '<p class="fade-note">Crossfade is set, but the next cue ' +
+        "waits for GO — so it crossfades when you press GO. Tap " +
+        "“Crossfade to next” above to make it happen on its own.</p>";
+    }
+    if (f.loop && (f.crossfadeSec || 0) > 0) {
+      html += '<p class="fade-note">Looping cue: crossfade happens when ' +
+        "you fire the next sound cue. A loop never finishes, so it " +
+        "cannot start the next cue by itself.</p>";
+    }
+    html += "</div>";
   }
   if (f.kind === "wait") {
     html += '<label class="field">Pause length (seconds)' +
@@ -1038,14 +1080,24 @@ function renderCueInspector(cue) {
     }
   }
   if (f.kind === "fade") {
-    html += '<label class="field">Fade time (seconds)' +
-      '<input type="text" inputmode="decimal" id="cue-fade-sec" aria-label="Fade time in seconds" value="' +
-      f.fadeSec + '"></label>';
-    html += '<label class="field">Fade to <span class="mono" data-slider-label="cue-fade-to">' +
+    html += '<div class="fade-editor"><div class="row">' +
+      '<p style="font-weight:900;margin:0" class="grow">Fade</p>' +
+      '<span class="small dim">Saves itself</span></div>' +
+      '<div class="fade-presets" role="group" aria-label="Fade presets">' +
+      [["out", "Fade out"], ["half", "Fade to half"],
+       ["up", "Fade up to full"]].map(function (o) {
+          return '<button type="button" class="pill" ' +
+            'data-action="fade-cue-preset" data-id="' + o[0] + '">' +
+            o[1] + "</button>";
+        }).join("") + "</div>" +
+      fadeRow("cue-fade-sec", "Fade time",
+        "How long the fade takes.", f.fadeSec, [0.5, 1, 2, 3, 5, 10]) +
+      '<label class="field">Fade to <span class="mono" data-slider-label="cue-fade-to">' +
       Math.round(f.fadeToVolume * 100) + '%</span>' +
-      '<input type="range" min="0" max="100" value="' +
+      '<input type="range" min="0" max="100" step="5" value="' +
       Math.round(f.fadeToVolume * 100) + '" id="cue-fade-to" ' +
-      'data-action-input="cue-fade-to" aria-label="Fade to level" style="width:100%"></label>';
+      'data-action-input="cue-fade-to" aria-label="Fade to level" ' +
+      'class="fade-slider"></label></div>';
   }
 
   html += '<h3 class="inspector-step"><span>3</span> Automation — what happens next</h3>' +
@@ -1095,9 +1147,11 @@ function renderCueInspector(cue) {
   }
   html += "</div>";
 
-  html += '<div class="row" style="margin-top:0.75rem">' +
-    '<button type="button" class="pill accent" data-action="save-cue" data-id="' +
-    esc(cue.id) + '">Save cue</button>' +
+  html += '<div class="inspector-foot">' +
+    '<span class="small dim" data-cue-save-state role="status">' +
+    (draft ? "● Unsaved — finish typing and it saves itself"
+           : "✓ Saved — edits save themselves") + "</span>" +
+    '<span class="grow"></span>' +
     (draft
       ? '<button type="button" class="pill" data-action="discard-cue-draft" data-id="' +
         esc(cue.id) + '">Discard edits</button>'
@@ -1367,11 +1421,15 @@ function renderOptionsDialog(sound) {
   return html + "</div></div>";
 }
 
+var lastStandbyShown = null;
+var lastViewShown = null;
 function render() {
   var app = $("#app");
   if (!app) return;
   syncCueCountdown();
-  // Keep typed notes / log text and open panels across re-renders.
+  // Re-rendering replaces the whole page, so carry the operator's
+  // place across it: focus, caret, scroll, typed notes, open
+  // panels. Without this every tap feels like the page jumps.
   var kept = {};
   ["log-note", "standby-cue-note", "standby-sound-note"].forEach(function (id) {
     var el = document.getElementById(id);
@@ -1382,6 +1440,22 @@ function render() {
     var el = document.getElementById(id);
     if (el) openPanels[id] = el.open;
   });
+  var active = document.activeElement;
+  var focusKey = null, caret = null;
+  if (active && active !== document.body && app.contains(active)) {
+    if (active.id) focusKey = "#" + CSS.escape(active.id);
+    else if (active.getAttribute("data-action")) {
+      focusKey = '[data-action="' + active.getAttribute("data-action") +
+        '"][data-id="' + (active.getAttribute("data-id") || "") + '"]';
+    } else if (active.getAttribute("data-action-input")) {
+      focusKey = '[data-action-input="' +
+        active.getAttribute("data-action-input") + '"]';
+    }
+    try { caret = active.selectionStart; } catch (e) { caret = null; }
+  }
+  var scrollY = window.scrollY;
+  var dialogEl = app.querySelector(".dialog");
+  var dialogScroll = dialogEl ? dialogEl.scrollTop : null;
   applyAppearance();
   var html = '<div class="wrap' + (view === "show" ? " show-view" : "") + '">';
   html += renderHeader();
@@ -1432,8 +1506,34 @@ function render() {
       });
     });
   }
-  if (view === "show" && state.settings.autoScrollStandby) {
-    var row = document.querySelector("li.cue.standby");
-    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+  if (dialogScroll != null) {
+    var newDialog = app.querySelector(".dialog");
+    if (newDialog) newDialog.scrollTop = dialogScroll;
   }
+  // Restore focus only when the same control still exists and the
+  // operator was actually using it (not after a view switch).
+  if (focusKey && view === lastViewShown) {
+    var target = app.querySelector(focusKey);
+    if (target && !target.disabled) {
+      target.focus({ preventScroll: true });
+      if (caret != null && target.setSelectionRange) {
+        try { target.setSelectionRange(caret, caret); } catch (e) {}
+      }
+    }
+  }
+  if (view === lastViewShown && window.scrollY !== scrollY) {
+    window.scrollTo(0, scrollY);
+  }
+  // Keep standby in view when it moves — not on every render,
+  // which used to yank the page back while scrolling the list.
+  var standbyNow = view === "show" ? standbyId() : null;
+  if (view === "show" && state.settings.autoScrollStandby &&
+      (standbyNow !== lastStandbyShown || lastViewShown !== "show")) {
+    var row = document.querySelector("li.cue.standby");
+    if (row && row.scrollIntoView) {
+      row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+  lastStandbyShown = standbyNow;
+  lastViewShown = view;
 }

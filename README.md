@@ -22,4 +22,5 @@ The hosted page, this download, and GitHub all run these same files.
 - Tap a soundboard tile to play it. Tap it again to stop it.
 - **Shows** switches shows. **?** opens help.
 - Cues can fade in/out, crossfade into the next song, and count down.
+  Tap a fade preset or drag the sliders — cue edits save themselves.
   Notes and a show log live in Show. Changelog is in Settings.

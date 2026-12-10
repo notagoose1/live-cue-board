@@ -91,6 +91,88 @@ function saveCueDraft() {
   } catch (e) { /* invalid number mid-typing; keep the last draft */ }
 }
 
+// Cue edits save themselves. Typing/dragging drafts locally and
+// commits once it settles; releasing a slider or leaving a field
+// commits right away. One undo step per editing burst.
+var cueCommitTimer = null;
+var lastCueCommitAt = 0;
+var lastCueCommitId = null;
+function applyCueFields(cue, fields) {
+  var changed = Object.keys(fields).some(function (k) {
+    return fields[k] !== cue[k];
+  });
+  if (!changed) { clearCueDraft(cue.id); return false; }
+  var now = Date.now();
+  if (lastCueCommitId !== cue.id || now - lastCueCommitAt > 2500) {
+    pushUndo();
+  }
+  lastCueCommitId = cue.id;
+  lastCueCommitAt = now;
+  Object.assign(cue, fields);
+  clearCueDraft(cue.id);
+  save();
+  return true;
+}
+function commitCueEdits() {
+  var cue = cues().find(function (c) { return c.id === selectedCueId; });
+  if (!cue || !document.getElementById("cue-number")) return false;
+  var fields;
+  try { fields = readInspector(cue); }
+  catch (err) {
+    var el = document.querySelector("[data-cue-save-state]");
+    if (el) el.textContent = "● " + err.message;
+    return false;
+  }
+  return applyCueFields(cue, fields);
+}
+function scheduleCueCommit() {
+  if (cueCommitTimer) clearTimeout(cueCommitTimer);
+  cueCommitTimer = setTimeout(function () {
+    cueCommitTimer = null;
+    if (commitCueEdits()) render();
+  }, 500);
+}
+// Live fade preview while dragging/typing, without a re-render.
+function updateFadeVisual() {
+  function val(id) {
+    var n = Number(fieldValue(id));
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+  var fadeIn = val("cue-fade-in"), fadeOut = val("cue-fade-out");
+  var cross = val("cue-crossfade");
+  var inShape = document.querySelector('[data-fade-shape="in"]');
+  var outShape = document.querySelector('[data-fade-shape="out"]');
+  var inTag = document.querySelector('[data-fade-tag="in"]');
+  var outTag = document.querySelector('[data-fade-tag="out"]');
+  if (inShape) inShape.style.width = Math.min(45, fadeIn * 3) + "%";
+  if (outShape) {
+    outShape.style.width =
+      Math.min(45, Math.max(fadeOut, cross) * 3) + "%";
+  }
+  if (inTag) inTag.textContent = "IN " + fmtSec(fadeIn);
+  if (outTag) {
+    outTag.textContent = cross > 0 && fadeOut <= 0
+      ? "CROSSFADE " + fmtSec(cross) : "OUT " + fmtSec(fadeOut);
+  }
+  ["cue-fade-in", "cue-fade-out", "cue-crossfade", "cue-fade-sec"]
+    .forEach(function (id) {
+      var label = document.querySelector(
+        '[data-fade-value="' + id + '"]');
+      if (label) {
+        var v = val(id);
+        label.textContent = v > 0 ? fmtSec(v) : "Off";
+      }
+      document.querySelectorAll(
+        '[data-action="fade-chip"][data-id^="' + id + ':"]')
+        .forEach(function (chip) {
+          var sec = Number(chip.getAttribute("data-id").split(":")[1]);
+          var on = sec === val(id);
+          chip.classList.toggle("on", on);
+          chip.setAttribute("aria-pressed", on);
+        });
+    });
+}
+
 // Header Shows tab + ? help walkthrough.
 function closeShowsMenu() {
   showsMenuOpen = false;
@@ -336,10 +418,8 @@ document.addEventListener("click", function (event) {
       var fields;
       try { fields = readInspector(editCue); }
       catch (err) { showStatus(err.message); break; }
-      pushUndo();
-      Object.assign(editCue, fields);
-      clearCueDraft(editCue.id);
-      save(); render();
+      applyCueFields(editCue, fields);
+      render();
       showStatus("Cue " + editCue.number + " saved.");
       break;
     }
@@ -365,6 +445,7 @@ document.addEventListener("click", function (event) {
       } else if (preset === "crossfade") {
         draftFields.followMode = "follow";
         if (!(draftFields.crossfadeSec > 0)) draftFields.crossfadeSec = 3;
+        draftFields.fadeOutSec = 0;
       } else if (preset === "continue") {
         draftFields.followMode = "continue";
       } else if (preset === "countdown") {
@@ -372,10 +453,63 @@ document.addEventListener("click", function (event) {
         draftFields.countdownAutoRun = true;
         if (!(draftFields.countdownSec > 0)) draftFields.countdownSec = 10;
       }
-      try {
-        localStorage.setItem(cueDraftKey(target.id),
-          JSON.stringify(draftFields));
-      } catch (e) {}
+      applyCueFields(target, draftFields);
+      render();
+      break;
+    }
+    case "fade-chip": {
+      var chipCue = cues().find(function (c) { return c.id === selectedCueId; });
+      if (!chipCue) break;
+      var chipParts = String(id).split(":");
+      var chipField = { "cue-fade-in": "fadeInSec",
+        "cue-fade-out": "fadeOutSec", "cue-crossfade": "crossfadeSec",
+        "cue-fade-sec": "fadeSec" }[chipParts[0]];
+      if (!chipField) break;
+      var chipFields;
+      try { chipFields = readInspector(chipCue); }
+      catch (err) { chipFields = Object.assign({}, chipCue); }
+      chipFields[chipField] = Number(chipParts[1]) || 0;
+      applyCueFields(chipCue, chipFields);
+      render();
+      break;
+    }
+    case "fade-preset": {
+      var presetCue = cues().find(function (c) {
+        return c.id === selectedCueId;
+      });
+      if (!presetCue) break;
+      var presetFields;
+      try { presetFields = readInspector(presetCue); }
+      catch (err) { presetFields = Object.assign({}, presetCue); }
+      if (id === "none") {
+        presetFields.fadeInSec = 0;
+        presetFields.fadeOutSec = 0;
+        presetFields.crossfadeSec = 0;
+      } else if (id === "gentle") {
+        presetFields.fadeInSec = 1;
+        presetFields.fadeOutSec = 2;
+        presetFields.crossfadeSec = 0;
+      } else if (id === "crossfade" || id === "long") {
+        presetFields.crossfadeSec = id === "long" ? 6 : 3;
+        presetFields.fadeOutSec = 0;
+        if (!presetCue.loop) presetFields.followMode = "follow";
+      }
+      applyCueFields(presetCue, presetFields);
+      render();
+      showStatus(id === "none" ? "Fades off for cue " + presetCue.number + "."
+        : id === "gentle" ? "Gentle fade in + out on cue " + presetCue.number + "."
+        : "Cue " + presetCue.number + " crossfades into the next song.");
+      break;
+    }
+    case "fade-cue-preset": {
+      var fcCue = cues().find(function (c) { return c.id === selectedCueId; });
+      if (!fcCue) break;
+      var fcFields;
+      try { fcFields = readInspector(fcCue); }
+      catch (err) { fcFields = Object.assign({}, fcCue); }
+      fcFields.fadeToVolume = id === "half" ? 0.5 : id === "up" ? 1 : 0;
+      if (!(fcFields.fadeSec > 0)) fcFields.fadeSec = 2;
+      applyCueFields(fcCue, fcFields);
       render();
       break;
     }
@@ -546,21 +680,13 @@ document.addEventListener("click", function (event) {
     case "instance-pause": {
       var pInst = instances.get(id);
       if (pInst) {
-        if (pInst.el.paused) {
-          pInst.el.play().catch(function () {});
-          scheduleFadeOut(pInst);
-          scheduleCrossfadeForInstance(pInst);
-        } else {
-          pInst.el.pause();
-          if (pInst.fadeOutTimer) clearTimeout(pInst.fadeOutTimer);
-          pInst.fadeOutTimer = null;
-          clearCrossfadeTimer(pInst);
-        }
+        if (pInst.el.paused) resumeInstance(pInst);
+        else pauseInstance(pInst);
         render();
       }
       break;
     }
-    case "instance-fade": fadeInstance(id, 0, 1.5); break;
+    case "instance-fade": fadeInstance(id, 0, 2, "out"); break;
     case "instance-stop": stopInstance(id); render(); break;
     case "export-log": {
       var s = show();
@@ -611,37 +737,65 @@ document.addEventListener("click", function (event) {
 });
 
 // Hold-to-unlock (so a stray tap mid-show cannot unlock editing).
-document.addEventListener("pointerdown", function (event) {
-  var target = event.target.closest('[data-action="unlock-hold"]');
-  if (!target) return;
+// The button fills as you hold, so it never feels stuck.
+var holdButton = null;
+function startUnlockHold(button) {
+  if (holdTimer || !button) return;
+  holdButton = button;
   var started = Date.now();
   holdTimer = setInterval(function () {
-    if (Date.now() - started >= 1200) {
-      clearInterval(holdTimer);
+    var pct = Math.min(100, (Date.now() - started) / 1200 * 100);
+    button.style.background =
+      "linear-gradient(to right, var(--standby) " + pct +
+      "%, var(--surface-2) " + pct + "%)";
+    button.style.color = pct > 55 ? "var(--on-standby)" : "";
+    if (pct >= 100) {
+      cancelUnlockHold();
       state.locked = false;
       save(); render();
       showStatus("Show unlocked. Setup is available again.");
     }
-  }, 40);
+  }, 30);
+}
+function cancelUnlockHold() {
+  if (holdTimer) clearInterval(holdTimer);
+  holdTimer = null;
+  if (holdButton) {
+    holdButton.style.background = "";
+    holdButton.style.color = "";
+    holdButton = null;
+  }
+}
+document.addEventListener("pointerdown", function (event) {
+  var target = event.target.closest('[data-action="unlock-hold"]');
+  if (target) startUnlockHold(target);
 });
-["pointerup", "pointercancel", "pointerleave"].forEach(function (type) {
-  document.addEventListener(type, function () {
-    if (holdTimer) clearInterval(holdTimer);
-  });
+["pointerup", "pointercancel"].forEach(function (type) {
+  document.addEventListener(type, cancelUnlockHold);
+});
+document.addEventListener("keydown", function (event) {
+  var target = event.target.closest &&
+    event.target.closest('[data-action="unlock-hold"]');
+  if (target && (event.key === "Enter" || event.key === " ") &&
+      !event.repeat) {
+    event.preventDefault();
+    startUnlockHold(target);
+  }
+});
+document.addEventListener("keyup", function (event) {
+  if (event.key === "Enter" || event.key === " ") cancelUnlockHold();
 });
 
 document.addEventListener("change", function (event) {
-  // Inspector edits draft themselves, whatever control changed.
+  // Inspector edits save themselves: leaving a field, releasing
+  // a slider, or flipping a switch commits and refreshes the
+  // summary, cue row, and fade preview in one go.
   if (event.target.closest &&
       event.target.closest("[id^='cue-']") &&
       document.getElementById("cue-number")) {
-    saveCueDraft();
-    // Countdown toggle reveals its fields; follow select updates
-    // the summary. Re-render only for those two.
-    if (event.target.id === "cue-countdown-enabled" ||
-        event.target.id === "cue-follow" ||
-        event.target.id === "cue-loop" ||
-        event.target.id === "cue-sound") render();
+    if (cueCommitTimer) { clearTimeout(cueCommitTimer); cueCommitTimer = null; }
+    commitCueEdits();
+    render();
   }
   var target = event.target.closest("[data-action-change]");
   if (!target) return;
@@ -772,6 +926,15 @@ document.addEventListener("input", function (event) {
   if (event.target.id && event.target.id.indexOf("cue-") === 0 &&
       document.getElementById("cue-number")) {
     saveCueDraft();
+    // Typing exact fade seconds moves its slider + preview live.
+    var fadeSlider = document.querySelector(
+      '[data-action-input="' + event.target.id + '-slider"]');
+    if (fadeSlider) {
+      var typed = Number(event.target.value);
+      if (isFinite(typed)) fadeSlider.value = Math.min(15, Math.max(0, typed));
+    }
+    updateFadeVisual();
+    scheduleCueCommit();
   }
   var target = event.target.closest("[data-action-input]");
   if (!target) return;
@@ -787,13 +950,13 @@ document.addEventListener("input", function (event) {
       instances.forEach(function (inst) {
         inst.el.volume = Math.min(1, inst.level * value);
       });
-      save();
+      saveSoon();
       break;
     }
-    case "font-scale": state.settings.fontScale = value; save(); applyAppearance(); break;
-    case "app-zoom": state.settings.appZoom = value; save(); applyAppearance(); break;
-    case "default-sound-volume": state.settings.defaultSoundVolume = value; save(); break;
-    case "default-cue-volume": state.settings.defaultCueVolume = value; save(); break;
+    case "font-scale": state.settings.fontScale = value; saveSoon(); applyAppearance(); break;
+    case "app-zoom": state.settings.appZoom = value; saveSoon(); applyAppearance(); break;
+    case "default-sound-volume": state.settings.defaultSoundVolume = value; saveSoon(); break;
+    case "default-cue-volume": state.settings.defaultCueVolume = value; saveSoon(); break;
     case "cue-volume": {
       var cueLabel = $("[data-cue-level-label]");
       if (cueLabel) cueLabel.textContent = Math.round(value * 100) + "%";
@@ -801,19 +964,16 @@ document.addEventListener("input", function (event) {
     }
     case "opt-volume": break; // label handled above; saved on Save
     case "cue-fade-to": break; // label handled above; saved on Save
-    case "cue-fade-in-slider": {
-      var fadeInEl = document.getElementById("cue-fade-in");
-      if (fadeInEl) { fadeInEl.value = target.value; saveCueDraft(); }
-      break;
-    }
-    case "cue-fade-out-slider": {
-      var fadeOutEl = document.getElementById("cue-fade-out");
-      if (fadeOutEl) { fadeOutEl.value = target.value; saveCueDraft(); }
-      break;
-    }
-    case "cue-crossfade-slider": {
-      var crossfadeEl = document.getElementById("cue-crossfade");
-      if (crossfadeEl) { crossfadeEl.value = target.value; saveCueDraft(); }
+    case "cue-fade-in-slider":
+    case "cue-fade-out-slider":
+    case "cue-crossfade-slider":
+    case "cue-fade-sec-slider": {
+      var exactEl = document.getElementById(
+        action.replace("-slider", ""));
+      if (exactEl) exactEl.value = target.value;
+      saveCueDraft();
+      updateFadeVisual();
+      scheduleCueCommit();
       break;
     }
   }
@@ -853,11 +1013,12 @@ document.addEventListener("keydown", function (event) {
     return;
   }
 
-  // Escape closes help / the Shows panel first;
+  // Escape closes help / the Shows panel / a dialog first;
   // Space does not fire GO while help is open.
-  if (event.key === "Escape" && (helpOpen || showsMenuOpen)) {
+  if (event.key === "Escape" && (helpOpen || showsMenuOpen || dialog)) {
     event.preventDefault();
-    if (showsMenuOpen) closeShowsMenu();
+    if (dialog) { dialog = null; dialogErrors = []; capturingHotkeyFor = null; }
+    else if (showsMenuOpen) closeShowsMenu();
     else helpOpen = false;
     render();
     return;
@@ -926,10 +1087,12 @@ window.addEventListener("beforeinstallprompt", function (event) {
 });
 
 window.addEventListener("pagehide", function () {
+  if (saveTimer) save();
   window.LCBStorage.flushFolderWrites();
 });
 document.addEventListener("visibilitychange", function () {
   if (document.visibilityState === "hidden") {
+    if (saveTimer) save();
     window.LCBStorage.flushFolderWrites();
   }
 });

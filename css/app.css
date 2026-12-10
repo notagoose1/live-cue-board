@@ -623,3 +623,191 @@ button.stop .go-sub {
   display: flex; flex-direction: column; gap: 0.15rem; cursor: pointer;
 }
 .control-cue b { font-weight: 900; }
+
+/* ---------- refinement pass (v1.0.2) ----------
+   Bigger touch targets, real slider thumbs, calmer header,
+   and a fade editor you can work with one thumb. */
+.pill {
+  min-height: 2.75rem; display: inline-flex; align-items: center;
+  justify-content: center; gap: 0.375rem;
+}
+label.pill { cursor: pointer; }
+.tabs button { min-height: 2.75rem; }
+.tc-btn { min-height: 2.5rem; padding: 0.5rem 0.875rem; }
+.panel-btn { min-height: 2.75rem; }
+.field input[type="text"], .field input[type="url"],
+.field select, .field textarea, input.text, select.text {
+  min-height: 2.75rem;
+}
+input[type="checkbox"] { width: 1.375rem; height: 1.375rem; }
+.cue-move button { width: 3rem; height: 2.75rem; }
+.help-dot {
+  width: 1.75rem; height: 1.75rem; background: transparent;
+  position: relative; flex: none;
+}
+.help-dot::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 0.625rem; height: 0.625rem; border-radius: 999px;
+  background: var(--border); transform: translate(-50%, -50%);
+}
+.help-dot.on { background: transparent; }
+.help-dot.on::after { background: var(--standby); }
+.sound-row { flex-wrap: wrap; }
+.sound-row > .grow { min-width: min(11rem, 100%); }
+.tile { padding-bottom: 3.75rem; }
+.tile-title { padding-right: 2.75rem; }
+.follow-inline { display: none; }
+@media (max-width: 639px) {
+  .follow-inline { display: inline; }
+  .net-badge { display: none; }
+  .folder-badge {
+    max-width: 9rem; overflow: hidden; text-overflow: ellipsis;
+  }
+  .pill.danger .kbd-inline { display: none; }
+  .master input[type="range"] { width: 4.25rem; }
+  .shows-btn { max-width: calc(100vw - 7rem); }
+}
+body:has(.show-view) .toast {
+  bottom: calc(11rem + max(env(safe-area-inset-bottom),
+    var(--bottom-padding, 0px)));
+}
+@media (hover: hover) {
+  .pill:hover, .icon-btn:hover, .tile:hover, li.cue:hover {
+    border-color: var(--dim);
+  }
+  .cue-main:hover { background: var(--surface-2); }
+}
+.pill, .icon-btn, .tile, button.go, button.stop, .add-fab,
+.tabs button, .panel-btn, .tc-btn, .fade-chip {
+  transition: border-color 120ms ease, background-color 120ms ease,
+    color 120ms ease, opacity 120ms ease, transform 80ms ease;
+}
+.pill:active, .icon-btn:active, .panel-btn:active,
+.tc-btn:active, .fade-chip:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important; animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Sliders: a thumb you can actually grab, on every browser. */
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  height: 2.75rem; background: transparent; cursor: pointer;
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.5rem; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 1.75rem; height: 1.75rem; border-radius: 999px;
+  background: var(--accent); border: 3px solid var(--bg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  margin-top: calc((0.5rem - 1.75rem) / 2 - 1px);
+}
+input[type="range"]::-moz-range-track {
+  height: 0.5rem; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 1.375rem; height: 1.375rem; border-radius: 999px;
+  background: var(--accent); border: 3px solid var(--bg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.master input[type="range"] { height: 2.75rem; }
+
+/* Fade editor */
+.fade-editor, .countdown-editor { padding: 1rem; }
+.fade-presets {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem;
+}
+.fade-presets .pill { flex: 1 1 auto; }
+.fade-row { border-top: 1px solid var(--border); padding: 0.75rem 0 0.25rem; }
+.fade-row-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.5rem;
+}
+.fade-row-label { font-weight: 900; }
+.fade-value {
+  background: var(--surface-2); border-radius: 999px;
+  padding: 0.2rem 0.7rem; font-weight: 900; min-width: 3.5rem;
+  text-align: center;
+}
+.fade-hint { margin: 0.15rem 0 0; }
+.fade-row-controls { display: flex; align-items: center; gap: 0.75rem; }
+.fade-slider { flex: 1; min-width: 0; width: 100%; }
+.fade-exact {
+  display: inline-flex; align-items: center; gap: 0.25rem; flex: none;
+  color: var(--dim); font-weight: 700;
+}
+.fade-exact input {
+  width: 4.25rem; min-height: 2.75rem; text-align: center;
+  padding: 0.5rem 0.25rem; border-radius: 0.5rem;
+  border: 1px solid var(--border); background: var(--bg);
+  color: var(--text); font-weight: 800;
+}
+.fade-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.fade-chip {
+  min-height: 2.5rem; padding: 0.35rem 0.8rem; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text); font-weight: 800; font-size: 0.875rem;
+}
+.fade-chip.on {
+  background: var(--standby); color: var(--on-standby);
+  border-color: transparent;
+}
+.fade-note {
+  margin: 0.75rem 0 0; font-size: 0.875rem; font-weight: 700;
+  color: var(--standby-ink); background: var(--surface-2);
+  border-radius: 0.5rem; padding: 0.6rem 0.75rem;
+}
+.fade-visual { height: 3rem; }
+.fade-in-shape, .fade-out-shape { transition: width 120ms ease; }
+
+/* Cue inspector */
+.cue-summary {
+  background: var(--surface-2); border-radius: 0.5rem;
+  padding: 0.6rem 0.75rem; font-weight: 700; font-size: 0.875rem;
+}
+.inspector-foot {
+  position: sticky; bottom: 0.75rem; z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+  margin-top: 1rem; margin-right: 4.75rem; padding: 0.6rem 0.75rem;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+@media (max-width: 639px) {
+  .inspector-foot { margin-right: 0; bottom: 5.5rem; }
+}
+
+/* Now playing level meter */
+.level-meter {
+  display: block; height: 0.375rem; margin-top: 0.4rem;
+  border-radius: 999px; background: var(--surface-2); overflow: hidden;
+}
+.level-meter > span {
+  display: block; height: 100%; background: var(--accent);
+  border-radius: 999px; transition: width 100ms linear;
+}
+.now-title { min-width: min(9rem, 100%); }
+/* Header: one calm row where it fits, no sticky wall on phones. */
+.master { margin-left: auto; }
+@media (max-width: 639px) {
+  .rescan-label { display: none; }
+  .rescan-btn { padding-left: 0.8rem; padding-right: 0.8rem; }
+}
+body.mobile-layout header.bar { position: static; }
+.add-cue-row { align-items: flex-end; margin-top: 0.5rem; }
+.add-cue-row .field { min-width: min(14rem, 100%); }
+@media (max-width: 639px) {
+  .add-cue-head { flex-direction: column; align-items: stretch; }
+  .add-cue-row { flex-direction: column; align-items: stretch; }
+  .add-cue-row .pill { width: 100%; }
+}
+/* Autosave needs no floating bar; keep the inspector foot in flow. */
+.inspector-foot { position: static; margin-right: 0; box-shadow: none; }

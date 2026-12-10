@@ -198,9 +198,18 @@ var stateSavedAt = initialStateRecord ? (initialStateRecord.savedAt || 0) : 0;
 var state = normalizeState(initialStateRecord && initialStateRecord.state) ||
   normalizeState(defaultState());
 
+var saveTimer = null;
 function save() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   stateSavedAt = Date.now();
   window.LCBStorage.saveState(state, stateSavedAt);
+}
+// For sliders: the change applies instantly, but writing the whole
+// state out on every pixel of a drag makes the drag stutter. The
+// save lands once the slider settles (pagehide still flushes).
+function saveSoon() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () { saveTimer = null; save(); }, 350);
 }
 function show() {
   return state.shows.find(function (s) { return s.id === state.selectedShowId; }) ||
