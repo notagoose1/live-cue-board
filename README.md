@@ -3,6 +3,8 @@
 A soundboard for live shows. Add your sounds, put them in cue order,
 and play them during the show.
 
+I built this because I didn't want to pay for anything and nothing was open source, and I was running school plays with nothing cause I was stuck on a Chromebook. Now I've shared the project and I'm updating this every few days to fix and repair the problems. If you have any recommendations let me know!
+
 ## Open it
 
 1. Unzip `live-cue-board.zip`.
