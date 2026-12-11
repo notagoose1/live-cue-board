@@ -14,7 +14,7 @@ window.LIVE_CUE_BOARD_CONFIG = {
   // "dark" (backstage-friendly) or "light".
   theme: "dark",
 
-  // Which tab opens first: "show", "board", "setup", or "settings".
+  // Which tab opens first: "show", "board", or "setup".
   defaultView: "show",
 
   // Layout: "auto" (touch layout on small screens), "desktop", "mobile".

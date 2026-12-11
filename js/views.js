@@ -1,7 +1,12 @@
 // Live Cue Board — rendering the show, soundboard, setup, settings, dialogs.
 // ---------- rendering ----------
-var APP_VERSION = "v1.0.2";
+var APP_VERSION = "v1.0.3";
 var CHANGELOG = [
+  { version: "v1.0.3", notes: [
+    "cleaner header and empty screens — dead controls are gone",
+    "Check show catches broken cues before you press GO",
+    "search sounds, and sound options save themselves",
+  ] },
   { version: "v1.0.2", notes: [
     "smoother fades and crossfades that hold their loudness",
     "simpler fade controls with one-tap presets and live preview",
@@ -33,10 +38,121 @@ function cueTargetLabel(cue) {
   var target = cues().find(function (c) { return c.id === cue.targetCueId; });
   return target ? "cue " + target.number + " “" + target.title + "”" : "everything";
 }
+
+function audioActive() {
+  return instances.size > 0 || !!activeWait || !!pendingAuto ||
+    pendingFollow.length > 0;
+}
+function soundMatches(sound) {
+  var q = soundSearch.trim().toLowerCase();
+  if (!q) return true;
+  return (sound.title + " " + (sound.fileName || "") + " " +
+    (sound.note || "")).toLowerCase().indexOf(q) >= 0;
+}
+function renderSoundSearch() {
+  if (state.sounds.length < 6 && !soundSearch) return "";
+  return '<label class="sound-search"><span aria-hidden="true">⌕</span>' +
+    '<input type="search" id="sound-search" value="' + esc(soundSearch) +
+    '" placeholder="Search sounds" aria-label="Search sounds">' +
+    (soundSearch
+      ? '<button type="button" data-action="clear-sound-search" ' +
+        'aria-label="Clear sound search">✕</button>'
+      : "") + "</label>";
+}
+// Pre-show check: everything that would bite mid-show, in one list.
+// Each issue names its cue and jumps straight to fixing it.
+function showIssues() {
+  var list = cues();
+  var issues = [];
+  function add(cue, text) {
+    issues.push({ cueId: cue ? cue.id : null,
+      label: cue ? "Cue " + cue.number + " “" + cue.title + "”" : "Show",
+      text: text });
+  }
+  if (!show()) { add(null, "No show yet — create one first."); return issues; }
+  if (!list.length) add(null, "No cues yet — add sounds, then build the cue list.");
+  if (state.settings.masterVolume <= 0) {
+    add(null, "Master volume is 0% — nothing will be heard.");
+  }
+  if (folderBlocked() && state.sounds.some(function (x) {
+    return x.sourceType === "file" || x.sourceType === "project";
+  })) {
+    add(null, "App folder is not connected, so folder sounds may not play here. Choose the app folder in the header.");
+  }
+  var seenNumbers = {};
+  list.forEach(function (cue, index) {
+    if (seenNumbers[cue.number]) {
+      add(cue, "Cue number " + cue.number + " is used more than once.");
+    }
+    seenNumbers[cue.number] = true;
+    var next = list[index + 1];
+    if (cue.kind === "sound") {
+      var sound = soundById(cue.soundId);
+      if (!sound) add(cue, "No sound attached — GO will skip past it in silence.");
+      else if (missingLocal.has(sound.id)) {
+        add(cue, "Its file is missing on this device — re-link it in Setup → Sounds.");
+      } else if ((cue.volume != null ? cue.volume : sound.volume) <= 0) {
+        add(cue, "Level is 0% — it will play silently.");
+      }
+      if (cue.loop && cue.followMode === "follow") {
+        add(cue, "Loops forever, so “next when this ends” never fires.");
+      }
+      if (cue.crossfadeSec > 0 && !next) {
+        add(cue, "Crossfade is set, but there is no next cue to fade into.");
+      } else if (cue.crossfadeSec > 0 && next.kind !== "sound") {
+        add(cue, "Crossfade is set, but the next cue is not a sound.");
+      }
+    }
+    if (cue.kind === "fade" || cue.kind === "pause") {
+      var target = list.find(function (c) { return c.id === cue.targetCueId; });
+      if (!target) {
+        add(cue, "No target cue picked — it will do nothing.");
+      } else if (list.indexOf(target) >= index) {
+        add(cue, "Its target comes after it, so it will not be playing yet.");
+      }
+    }
+    if (cue.followMode === "follow" && cue.kind !== "sound" &&
+        cue.kind !== "fade") {
+      add(cue, "“Next when this ends” on a " + kindLabel(cue.kind).toLowerCase() +
+        " cue fires the next cue right away.");
+    }
+  });
+  return issues;
+}
+function renderShowCheck() {
+  if (!showCheckOpen) return "";
+  var issues = showIssues();
+  var html = '<div class="show-check" role="status">' +
+    '<div class="row"><p class="grow" style="margin:0;font-weight:900">' +
+    (issues.length
+      ? "⚠ " + issues.length + (issues.length === 1 ? " thing" : " things") +
+        " to fix before the show"
+      : "✓ Ready — every cue checks out") + "</p>" +
+    '<button type="button" class="icon-btn" data-action="check-show" ' +
+    'aria-label="Close show check">✕</button></div>';
+  if (!issues.length) {
+    html += '<p class="small dim" style="margin:0.35rem 0 0">' +
+      "Sounds attached, files present, targets set. Lock the show and run it.</p>";
+  } else {
+    html += '<ul class="plain" style="margin-top:0.5rem">';
+    issues.forEach(function (issue) {
+      html += '<li class="check-row"><span class="grow"><b>' +
+        esc(issue.label) + "</b> — " + esc(issue.text) + "</span>" +
+        (issue.cueId && !state.locked
+          ? '<button type="button" class="pill" data-action="check-fix" ' +
+            'data-id="' + esc(issue.cueId) + '" aria-label="Fix ' +
+            esc(issue.label) + ' in Setup">Fix</button>'
+          : "") + "</li>";
+    });
+    html += "</ul>";
+  }
+  return html + "</div>";
+}
+
 function renderHeader() {
   var counts = offlineCounts();
-  var tabs = [["show", "\u25b6", "Show"], ["board", "\u25a6", "Soundboard"],
-    ["setup", "\u2630", "Setup"], ["settings", "\u2699", "Settings"]];
+  var tabs = [["show", "▶", "Show"], ["board", "▦", "Soundboard"],
+    ["setup", "☰", "Setup"], ["settings", "⚙", "Settings"]];
   var html = '<header class="bar">';
   html += '<nav class="tabs" role="group" aria-label="View">';
   tabs.forEach(function (t) {
@@ -44,63 +160,66 @@ function renderHeader() {
     html += '<button type="button" data-action="view" data-view="' + t[0] +
       '" aria-pressed="' + (view === t[0]) + '"' + (disabled ? " disabled" : "") +
       '><span class="tab-icon" aria-hidden="true">' + t[1] + "</span>" + t[2] +
-      (disabled ? " \ud83d\udd12" : "") + "</button>";
+      (disabled ? " 🔒" : "") + "</button>";
   });
   html += "</nav>";
-  html += '<span class="offline-badge net-badge' + (offlineReady ? " ready" : "") +
-    '" title="Sounds that play with no network: ' +
-    counts.ready + "/" + counts.total + '">' +
-    (offlineReady ? "\u25cf Offline ready" : online ? "\u25cb Online" : "\u25cb Offline") +
-    "</span>";
-  // App-folder storage: audio in sounds/, settings in settings/.
-  // Chrome needs one folder pick + grant before the app can write there.
-  if (folderStatus.supported) {
-    if (folderSyncing) {
-      html += '<span class="offline-badge" role="status">◌ Connecting folder…</span>';
-    } else if (folderReady()) {
-      html += '<span class="offline-badge folder-badge ready" title="Audio saves in sounds/ and settings save in settings/app-state.js">' +
-        "● Folder: " + esc(folderStatus.name || "connected") +
-        (folderStatus.pendingSave ? " · saving…" : "") + "</span>";
-    } else if (!state.locked) {
-      html += '<button type="button" class="pill standby" data-action="connect-folder" ' +
-        'title="Pick the live-cue-board folder so audio saves in sounds/ and settings save in settings/">' +
-        (folderStatus.name ? "Reconnect folder" : "Choose app folder") + "</button>";
-    }
-  }
-  // Shows tab + ? help: switch, create, or delete shows from
-  // anywhere, and walk through the app step by step.
+  // Shows switcher: current show, always one tap away.
   html += '<span class="shows-wrap">';
   html += '<button type="button" class="shows-btn" data-action="shows-toggle" ' +
     'aria-haspopup="dialog" aria-expanded="' + showsMenuOpen + '" ' +
     'aria-controls="show-switcher-panel" aria-label="' +
     esc(show() ? "Switch show. Current show: " + show().name : "Switch show. No show yet") +
     '" title="Switch, create, or delete shows">' +
-    '<span class="shows-icon" aria-hidden="true">♫</span><span>Shows</span>' +
+    '<span class="shows-icon" aria-hidden="true">♫</span>' +
     '<span class="shows-current">' + esc(show() ? show().name : "No show yet") + "</span>" +
     '<span class="shows-chevron' + (showsMenuOpen ? " open" : "") + '" aria-hidden="true">▾</span></button>';
   if (showsMenuOpen) html += renderShowsPanel();
   html += "</span>";
-  html += '<button type="button" class="icon-btn help-btn" data-action="help-open" ' +
-    'aria-label="Help — walk through the app" title="Help">?</button>';
-  html += '<button type="button" class="pill rescan-btn" data-action="rescan" ' +
-    'aria-label="Rescan files" title="Rescan files — re-read config, sounds, shows, and theme">' +
-    '\u27f3<span class="rescan-label"> Rescan</span></button>';
-  if (installPrompt) {
-    html += '<button type="button" class="pill accent" data-action="install">Install app</button>';
+  // App-folder storage status: one compact control, not a banner.
+  // The full explanation lives in Settings and the add dialog.
+  if (folderStatus.supported) {
+    if (folderSyncing) {
+      html += '<span class="folder-chip" role="status">◌ Folder…</span>';
+    } else if (folderReady()) {
+      html += '<span class="folder-chip ready" title="Audio saves in sounds/ and settings save in settings/app-state.js">' +
+        "● " + esc(folderStatus.name || "Folder") +
+        (folderStatus.pendingSave ? " · saving…" : "") + "</span>";
+    } else if (!state.locked) {
+      html += '<button type="button" class="folder-chip action" data-action="connect-folder" ' +
+        'aria-label="' + (folderStatus.name ? "Reconnect app folder" : "Choose app folder") +
+        '" title="Pick the live-cue-board folder so audio saves in sounds/ and settings save in settings/">' +
+        "📁 " + (folderStatus.name ? "Reconnect folder" : "Choose folder") + "</button>";
+    }
   }
-  html += '<span class="grow"></span>';
-  html += '<button type="button" class="icon-btn" data-action="theme" aria-label="' +
-    (state.settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme") + '">' +
-    (state.settings.theme === "dark" ? "\u2600" : "\ud83c\udf19") + "</button>";
-  html += '<label class="master"><span aria-hidden="true">\ud83d\udd0a</span>' +
-    '<span class="sr-only">Master volume</span>' +
+  if (state.sounds.length && counts.total) {
+    html += '<span class="offline-badge net-badge' +
+      (counts.ready === counts.total ? " ready" : "") +
+      '" title="Sounds that play with no network">' +
+      (counts.ready === counts.total
+        ? "● Offline ready"
+        : "○ Offline " + counts.ready + "/" + counts.total) + "</span>";
+  }
+  html += '<label class="master"><span aria-hidden="true">🔊</span>' +
     '<input type="range" min="0" max="100" value="' +
     Math.round(state.settings.masterVolume * 100) +
     '" data-action-input="master-volume" aria-label="Master volume"> ' +
     '<span class="mono" data-master-label>' + Math.round(state.settings.masterVolume * 100) + "%</span></label>";
-  if (view !== "show") {
-    html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">\u25a0 Stop all ' +
-      '<kbd class="kbd-inline">\u232b Backspace</kbd></button>';
+  html += '<span class="header-icons">' +
+    '<button type="button" class="icon-btn help-btn" data-action="help-open" ' +
+    'aria-label="Help — walk through the app" title="Help">?</button>' +
+    '<button type="button" class="icon-btn" data-action="rescan" ' +
+    'aria-label="Rescan files" title="Rescan files — re-read config, sounds, shows, and theme">⟳</button>' +
+    '<button type="button" class="icon-btn" data-action="theme" aria-label="' +
+    (state.settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme") +
+    '" title="' + (state.settings.theme === "dark" ? "Light theme" : "Dark theme") + '">' +
+    (state.settings.theme === "dark" ? "☀" : "🌙") + "</button></span>";
+  if (installPrompt) {
+    html += '<button type="button" class="pill accent" data-action="install">Install app</button>';
+  }
+  // Panic stop only earns its space while something can be stopped.
+  if (view !== "show" && audioActive()) {
+    html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">■ Stop all ' +
+      '<kbd class="kbd-inline">⌫ Backspace</kbd></button>';
   }
   html += "</header>";
   if (busy) html += '<p class="busy-line" aria-live="polite">' + esc(busy) + "</p>";
@@ -178,13 +297,13 @@ var HELP_STEPS = [
   ], action: "shows", actionLabel: "Open the Shows tab" },
   { title: "Add audio files", points: [
     "First tap Choose app folder and pick the live-cue-board folder (the one with index.html). Chrome asks once so the app can save into it.",
-    "Tap the round + button in the corner, or use the button below.",
+    "Tap Add sounds (or the round + button on the Soundboard), or use the button below.",
     "Choose or drag in files from this device. Each file is copied into the sounds folder on disk.",
     "MP4/MOV files work too — only their audio track plays, with no video shown.",
   ], view: "setup", setupTab: "sounds", action: "add-sounds", actionLabel: "Add audio files" },
   { title: "Library, pages, and notes", points: [
     "Setup → Sounds & pages lists every sound. Tap play to preview it.",
-    "Use + Cue to put it into the current show. The cogwheel sets name, note, level, page, trigger key, and file source.",
+    "Use + Cue to put it into the current show. The cogwheel sets name, note, level, page, trigger key, and file source — edits save themselves. Search appears once the library grows.",
     "Pages group tiles by skit, act, or event.",
     "In Show, Notes for the standby cue holds the cue note and the sound note — the line to listen for, level warnings, anything.",
   ], view: "setup", setupTab: "sounds" },
@@ -196,7 +315,7 @@ var HELP_STEPS = [
   { title: "Build the cue list", points: [
     "Setup → Cue list is the show order. Cues run top to bottom, with plain labels.",
     "Add a cue with the + Sound / + Wait / + Fade buttons, or use + Cue next to a sound in the library.",
-    "Tap any cue to set it up. Arrows move it; Renumber cleans up numbers.",
+    "Tap any cue to set it up. Arrows move it; Renumber cleans up numbers. Check show lists anything broken before the performance.",
   ], view: "setup", setupTab: "cues" },
   { title: "Set up each cue", points: [
     "Select a cue, then set its number, title, and note — the line or action you listen for.",
@@ -239,7 +358,7 @@ var HELP_STEPS = [
   { title: "Stop, volume, and lock", points: [
     "STOP, Backspace, or Escape stops all audio right away.",
     "Master volume is in the top corner. Set levels ahead of time so you do not ride levels live.",
-    "Lock the show before the performance so Setup, Settings, and adding sounds cannot be tapped by accident.",
+    "Run Check show first, then lock the show before the performance so Setup, Settings, and adding sounds cannot be tapped by accident.",
     "Hold unlock in Show to unlock. GO, tiles, Stop all, Undo GO, and switching shows still work while locked.",
   ], view: "show" },
   { title: "Settings, backup, and files", points: [
@@ -313,9 +432,12 @@ function renderCueRow(cue, index, context) {
   if (isStandby) html += '<span class="tag">' + (cue.kind === "manual" ? "HOLD" : "STANDBY") + "</span> ";
   if (playing) html += '<span class="tag playing">' + (inst.el.paused ? "PAUSED" : "PLAYING") + "</span>";
   html += "</span>";
+  var target = cueTargetLabel(cue);
   html += '<span class="cue-meta">' + kindLabel(cue.kind) +
-    " · " + esc(cueTargetLabel(cue));
-  if (cue.kind === "sound" && sound) html += " · " + esc(soundMeta(sound));
+    (target && target !== cue.title ? " · " + esc(target) : "");
+  if (cue.kind === "sound" && sound && sound.durationSec) {
+    html += " · " + esc(fmtDuration(sound.durationSec));
+  }
   if (cue.kind === "sound" && sound && missingLocal.has(sound.id)) {
     html += " · file missing — re-link in Setup";
   }
@@ -490,7 +612,47 @@ function renderShow() {
   var sIdx = list.findIndex(function (c) { return c.id === standbyId(); });
   var nextCue = sIdx >= 0 ? list[sIdx + 1] : null;
   var tcMs = timecodeMsAt();
-  var html = '<div class="show-grid">';
+  var emptyShow = !show() || !list.length;
+  var html = "";
+  if (emptyShow) {
+    // One clear starting point instead of an empty panel beside an
+    // empty list saying the same thing twice.
+    html += '<section class="show-empty" aria-label="Get started">' +
+      '<p class="next-kicker plain">' +
+      esc(show() ? show().name.toUpperCase() + " · NO CUES YET" : "NO SHOW YET") +
+      "</p>" +
+      '<h2 class="show-empty-title">' +
+      (!show() ? "Create your first show"
+        : state.sounds.length ? "Build the cue list" : "Add your sounds") +
+      "</h2>" +
+      '<p class="next-target">' +
+      (!show()
+        ? "A show is one event's numbered cue list. Create one, add audio, and GO fires cues in order."
+        : state.sounds.length
+          ? "Your sounds are on the board. Put them in cue order in Setup, then run the show from here."
+          : "Add audio files, put them in cue order, then run the show from here. GO fires cues in order.") +
+      "</p>" +
+      '<ol class="start-steps">' +
+      '<li class="' + (state.sounds.length ? "done" : "now") + '"><span>1</span>Add sounds</li>' +
+      '<li class="' + (state.sounds.length ? "now" : "") + '"><span>2</span>Build cues in Setup</li>' +
+      '<li><span>3</span>Press GO</li></ol>' +
+      (state.locked
+        ? '<p class="small dim">The show is locked. Hold unlock below to set it up.</p>' +
+          '<button type="button" class="panel-btn unlock" data-action="unlock-hold" ' +
+          'aria-label="Hold to unlock show mode">🔒 Locked — hold to unlock</button>'
+        : '<div class="row">' +
+          (!show()
+            ? '<button type="button" class="pill accent" data-action="shows-toggle">Create a show</button>'
+            : '<button type="button" class="pill accent" data-action="open-add">Add sounds</button>' +
+              '<button type="button" class="pill standby" data-action="view" data-view="setup">Go to Setup</button>') +
+          "</div>") +
+      "</section>";
+    if (show()) {
+      html += '<section class="cue-panel show-empty-log" aria-label="Show log">' +
+        renderShowLog() + "</section>";
+    }
+  } else {
+  html += '<div class="show-grid">';
 
   // Cue-control panel: timecode, next cue, hold/countdown state,
   // notes, now playing, show log, reset + lock.
@@ -578,22 +740,18 @@ function renderShow() {
   } else {
     html += '<button type="button" class="panel-btn" data-action="lock-show">🔓 Lock show</button>';
   }
+  html += '<button type="button" class="panel-btn" data-action="check-show" ' +
+    'aria-expanded="' + showCheckOpen + '">✓ Check show</button>';
   html += '<p class="shortcut-line">SPACE = GO · ⏎ ENTER = undo GO · ⌫ = stop all</p>';
   html += "</div>";
+  html += renderShowCheck();
   html += renderNowPlaying();
   html += renderShowLog();
   html += "</section>";
 
   // Cue list column.
   html += '<section aria-label="Cue list">';
-  if (!show() || list.length === 0) {
-    html += '<div class="empty"><b>' + (!show() ? "No show yet" : "This cue list is empty") +
-      '</b><p>Add your audio, then build the numbered cue list in Setup. GO fires them in order.</p>' +
-      (state.locked ? "" :
-        '<button type="button" class="pill accent" data-action="open-add">Add sounds</button> ' +
-        '<button type="button" class="pill standby" data-action="view" data-view="setup">Go to Setup</button>') +
-      "</div>";
-  } else {
+  {
     html += '<p class="cue-list-intro">' + (state.locked
       ? "Locked for the show. GO and spacebar fire cues in order; tap a sound cue to play or stop it."
       : "Tap a sound cue to play or stop it any time. GO fires the standby cue in your order.") + "</p>";
@@ -602,9 +760,10 @@ function renderShow() {
     }).join("") + "</ol>";
   }
   html += "</section></div>";
+  }
 
   // Fixed GO / STOP console — big, spaced, hard to hit by accident.
-  var goWord = activeWait ? "SKIP WAIT" : pendingAuto ? "GO NOW" : finished || !sCue ? "END" : "GO";
+  var goWord = activeWait ? "SKIP WAIT" : pendingAuto ? "GO NOW" : emptyShow ? "NO CUES" : finished || !sCue ? "END" : "GO";
   var goSub;
   if (!show()) goSub = "Create a show in Setup first";
   else if (!list.length) goSub = "Add cues in Setup first";
@@ -654,7 +813,8 @@ function renderShow() {
     '<button type="button" class="go" data-action="go"' + (goDisabled ? " disabled" : "") +
     ' aria-label="' + esc(finished ? "End of cues" : "GO — " + goSub.replace(/<[^>]+>/g, "")) + '">' +
     '<span class="go-word">' + goWord + '</span><span class="go-sub">' + goSub + "</span></button>" +
-    '<button type="button" class="stop" data-action="panic" aria-label="Stop all sounds now (Backspace)">' +
+    '<button type="button" class="stop" data-action="panic" aria-label="Stop all sounds now (Backspace)"' +
+    (audioActive() ? "" : " disabled") + '>' +
     '<span class="stop-word">■ STOP</span>' +
     '<span class="go-sub">⌫ Backspace</span></button></div>';
   html += "</div></div>";
@@ -662,24 +822,43 @@ function renderShow() {
 }
 
 function renderBoard() {
-  var html = '<div class="row" role="group" aria-label="Soundboard pages" style="padding-bottom:0.75rem">';
-  var pageTabs = [{ id: "all", name: "All sounds" }]
-    .concat(state.pages).concat([{ id: "unfiled", name: "No page" }]);
-  pageTabs.forEach(function (p) {
-    html += '<button type="button" class="pill' + (selectedPage === p.id ? " standby" : "") +
-      '" data-action="page-tab" data-id="' + esc(p.id) + '" aria-pressed="' +
-      (selectedPage === p.id) + '">' + esc(p.name) + "</button>";
-  });
-  html += "</div>";
+  var html = "";
+  if (!state.sounds.length) {
+    html += '<div class="empty"><b>No sounds yet</b>' +
+      '<p>Add audio files and they become tiles here — tap to play, tap again to stop.</p>' +
+      (state.locked ? '<p class="small">The show is locked, so adding sounds is off.</p>'
+        : '<button type="button" class="pill accent" data-action="open-add">Add sounds</button>') +
+      "</div>";
+    return html;
+  }
+  html += '<div class="board-tools">';
+  if (state.pages.length) {
+    html += '<div class="row" role="group" aria-label="Soundboard pages">';
+    var pageTabs = [{ id: "all", name: "All sounds" }]
+      .concat(state.pages).concat([{ id: "unfiled", name: "No page" }]);
+    pageTabs.forEach(function (p) {
+      html += '<button type="button" class="pill' + (selectedPage === p.id ? " standby" : "") +
+        '" data-action="page-tab" data-id="' + esc(p.id) + '" aria-pressed="' +
+        (selectedPage === p.id) + '">' + esc(p.name) + "</button>";
+    });
+    html += "</div>";
+  }
+  html += renderSoundSearch() + "</div>";
   var boardSounds = state.sounds.filter(function (s) {
-    return selectedPage === "all" ? true
+    var onPage = selectedPage === "all" ? true
       : selectedPage === "unfiled" ? !s.pageId : s.pageId === selectedPage;
+    return onPage && soundMatches(s);
   });
   if (!boardSounds.length) {
-    html += '<div class="empty"><b>No sounds here yet</b><p>' +
-      (state.sounds.length === 0
-        ? "Add sounds with the + button — files copy into the sounds folder, any size."
-        : "Nothing on this page. Move sounds onto pages in Setup → Sounds.") + "</p></div>";
+    html += '<div class="empty"><b>' +
+      (soundSearch ? "No sounds match “" + esc(soundSearch) + "”" : "Nothing on this page") +
+      "</b><p>" + (soundSearch
+        ? "Try a shorter search, or clear it to see every sound."
+        : "Move sounds onto pages in Setup → Sounds & pages.") + "</p>" +
+      (soundSearch
+        ? '<button type="button" class="pill standby" data-action="clear-sound-search">Clear search</button>'
+        : '<button type="button" class="pill standby" data-action="page-tab" data-id="all">Show all sounds</button>') +
+      "</div>";
     return html;
   }
   html += '<div class="tiles">';
@@ -731,8 +910,13 @@ function renderSetup() {
       '<p class="small dim" style="margin:0">Cues run top to bottom. ' +
       "Pick audio from the board, or add a file from this computer and " +
       "cue it in the same step. MP4/MOV files play their audio track only.</p></div>" +
+      '<span class="row">' +
+      '<button type="button" class="pill" data-action="check-show" ' +
+      'aria-expanded="' + showCheckOpen + '">✓ Check show</button>' +
       '<button type="button" class="pill" data-action="renumber" ' +
-      'title="Renumber cues 1, 2, 3 in list order">Renumber 1, 2, 3…</button></div>';
+      'title="Renumber cues 1, 2, 3 in list order"' +
+      (cues().length < 2 ? " disabled" : "") + '>Renumber 1, 2, 3…</button></span></div>' +
+      renderShowCheck();
     html += '<div class="row add-cue-row">' +
       '<label class="field grow" style="margin:0">From the soundboard' +
       '<select id="new-cue-sound" aria-label="Sound for new cue"' +
@@ -775,13 +959,22 @@ function renderSetup() {
   }
 
   if (setupTab === "sounds") {
-    html += '<div class="grid2"><div><h2>Sound library <span class="mono small dim">(' +
-      state.sounds.length + ")</span></h2>";
+    html += '<div class="grid2"><div><div class="row"><h2 class="grow">Sound library <span class="mono small dim">(' +
+      state.sounds.length + ')</span></h2>' +
+      '<button type="button" class="pill accent" data-action="open-add">+ Add sounds</button></div>' +
+      renderSoundSearch();
+    var librarySounds = state.sounds.filter(soundMatches);
     if (!state.sounds.length) {
-      html += '<div class="empty"><b>No sounds yet</b><p>Use the + button. Files copy into the sounds folder at any size — no upload cap.</p></div>';
+      html += '<div class="empty"><b>No sounds yet</b><p>Add audio files — they copy into the sounds folder at any size, no upload cap.</p>' +
+        '<button type="button" class="pill accent" data-action="open-add">Add sounds</button></div>';
+    } else if (!librarySounds.length) {
+      html += '<div class="empty"><b>No sounds match “' + esc(soundSearch) + '”</b>' +
+        '<p>Try a shorter search, or clear it to see every sound.</p>' +
+        '<button type="button" class="pill standby" data-action="clear-sound-search">Clear search</button></div>';
     } else {
       html += '<ul class="plain">';
-      state.sounds.forEach(function (sound, index) {
+      librarySounds.forEach(function (sound) {
+        var index = state.sounds.indexOf(sound);
         var playing = instances.has("sound:" + sound.id);
         html += '<li class="sound-row">' +
           '<button type="button" class="icon-btn" data-action="tile" data-id="' + esc(sound.id) +
@@ -1119,10 +1312,12 @@ function renderCueInspector(cue) {
         return '<option value="' + o[0] + '"' +
           (f.followMode === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
       }).join("") + "</select></label>";
-  html += '<label class="field">Pause before next cue (seconds)' +
-    '<input type="text" inputmode="decimal" id="cue-follow-wait" ' +
-    'aria-label="Pause before next cue in seconds" value="' +
-    f.followWaitSec + '"></label>';
+  if (f.followMode === "wait") {
+    html += '<label class="field">Pause before next cue (seconds)' +
+      '<input type="text" inputmode="decimal" id="cue-follow-wait" ' +
+      'aria-label="Pause before next cue in seconds" value="' +
+      f.followWaitSec + '"></label>';
+  }
   html += '<div class="countdown-editor">' +
     '<label class="small" style="font-weight:900">' +
     '<input type="checkbox" id="cue-countdown-enabled" ' +
@@ -1293,12 +1488,6 @@ function renderSettings() {
     (state.locked ? "" : '<button type="button" class="pill standby" data-action="lock-now">🔒 Lock show now</button>') +
     "</div>";
 
-  html += '<div class="card"><h2>Show files</h2><div class="row">' +
-    '<button type="button" class="pill accent" data-action="export-show">⬇ Export ' +
-    esc(show() ? "“" + show().name + "”" : "show") + "</button>" +
-    '<label class="pill" style="display:inline-block">⬆ Import show file' +
-    '<input type="file" accept=".json,application/json" data-action-change="import-show" style="display:none" aria-label="Import show file"></label>' +
-    "</div></div>";
   html += '<div class="card"><h2>Standalone app</h2>' +
     '<p class="small dim">This same app as a folder of files — no install, ' +
     "no internet needed. Unzip it, open <span class=\"mono\">index.html</span> " +
@@ -1414,7 +1603,7 @@ function renderOptionsDialog(sound) {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";
   });
   html += '<div class="row" style="margin-top:1rem">' +
-    '<button type="button" class="pill accent" data-action="save-sound" data-id="' + esc(sound.id) + '">Save sound</button>' +
+    '<span class="small dim grow">✓ Saves itself</span>' +
     '<button type="button" class="pill" data-action="sound-add-cue" data-id="' + esc(sound.id) + '">+ Add as cue</button>' +
     '<button type="button" class="pill" data-action="delete-sound" data-id="' + esc(sound.id) + '">' +
     (confirmAction === "delete-sound:" + sound.id ? "Delete sound?" : "Delete") + "</button></div>";
@@ -1464,7 +1653,7 @@ function render() {
   else if (view === "setup") html += renderSetup();
   else html += renderSettings();
   html += "</div>";
-  if (!state.locked && view !== "show") {
+  if (!state.locked && view === "board" && state.sounds.length) {
     html += '<button type="button" class="add-fab" data-action="open-add" aria-label="Add audio">+</button>';
   }
   if (statusMsg) {

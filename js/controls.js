@@ -18,6 +18,38 @@ function twoStep(key, fn) {
 }
 var holdTimer = null;
 
+// Sound options save themselves, like cue edits. Typing settles,
+// then the fields commit without closing the dialog.
+var soundSaveTimer = null;
+function saveSoundOptions() {
+  if (!dialog || dialog.type !== "options") return;
+  var sound = soundById(dialog.soundId);
+  if (!sound || !document.getElementById("opt-title")) return;
+  var title = fieldValue("opt-title").trim();
+  if (title) sound.title = title.slice(0, 120);
+  sound.note = fieldValue("opt-note").trim().slice(0, 500);
+  var volume = Number(fieldValue("opt-volume"));
+  if (isFinite(volume)) sound.volume = Math.min(1, Math.max(0, volume / 100));
+  sound.pageId = fieldValue("opt-page") || null;
+  save();
+}
+function scheduleSoundSave() {
+  if (soundSaveTimer) clearTimeout(soundSaveTimer);
+  soundSaveTimer = setTimeout(function () {
+    soundSaveTimer = null;
+    saveSoundOptions();
+  }, 400);
+}
+// Keep the screen awake while running the show.
+var wakeLock = null;
+function requestWakeLock() {
+  if (view !== "show" || !("wakeLock" in navigator) || wakeLock) return;
+  navigator.wakeLock.request("screen").then(function (lock) {
+    wakeLock = lock;
+    lock.addEventListener("release", function () { wakeLock = null; });
+  }).catch(function () {});
+}
+
 // Read the cue inspector into a fields object. Returns {error}
 // instead when a number is out of range, so Save can say why.
 function readInspector(cue) {
@@ -286,7 +318,7 @@ document.addEventListener("click", function (event) {
     case "view":
       view = target.getAttribute("data-view");
       if (view === "show" && state.settings.autoLockOnShow) state.locked = true;
-      save(); render();
+      save(); render(); requestWakeLock();
       break;
     case "shows-toggle":
       if (showsMenuOpen) closeShowsMenu();
@@ -341,6 +373,12 @@ document.addEventListener("click", function (event) {
       state.settings.layoutMode = id; save(); render();
       break;
     case "panic": panicStop(true); break;
+    case "check-show": showCheckOpen = !showCheckOpen; render(); break;
+    case "check-fix":
+      selectedCueId = id; view = "setup"; setupTab = "cues";
+      showCheckOpen = true; save(); render();
+      break;
+    case "clear-sound-search": soundSearch = ""; render(); break;
     case "go": go(); break;
     case "undo-go": undoLastGo(); break;
     case "tc-toggle":
@@ -364,7 +402,8 @@ document.addEventListener("click", function (event) {
     case "disconnect-folder": disconnectFolder(); break;
     case "install":
       if (installPrompt) {
-        installPrompt.prompt();
+        var showInstall = installPrompt.prompt.bind(installPrompt);
+        showInstall();
         installPrompt.userChoice.then(function () { installPrompt = null; render(); });
       }
       break;
@@ -787,6 +826,16 @@ document.addEventListener("keyup", function (event) {
 });
 
 document.addEventListener("change", function (event) {
+  if (event.target.id && event.target.id.indexOf("opt-") === 0) {
+    if (soundSaveTimer) { clearTimeout(soundSaveTimer); soundSaveTimer = null; }
+    if (event.target.id === "opt-title" && !fieldValue("opt-title").trim()) {
+      dialogErrors = ["Give the sound a name."];
+      render();
+      return;
+    }
+    dialogErrors = [];
+    saveSoundOptions();
+  }
   // Inspector edits save themselves: leaving a field, releasing
   // a slider, or flipping a switch commits and refreshes the
   // summary, cue row, and fade preview in one go.
@@ -923,6 +972,14 @@ document.addEventListener("change", function (event) {
 });
 
 document.addEventListener("input", function (event) {
+  if (event.target.id === "sound-search") {
+    soundSearch = event.target.value;
+    render();
+    return;
+  }
+  if (event.target.id && event.target.id.indexOf("opt-") === 0) {
+    scheduleSoundSave();
+  }
   if (event.target.id && event.target.id.indexOf("cue-") === 0 &&
       document.getElementById("cue-number")) {
     saveCueDraft();
@@ -1094,6 +1151,8 @@ document.addEventListener("visibilitychange", function () {
   if (document.visibilityState === "hidden") {
     if (saveTimer) save();
     window.LCBStorage.flushFolderWrites();
+  } else {
+    requestWakeLock();
   }
 });
 
@@ -1130,6 +1189,4 @@ if ("serviceWorker" in navigator &&
     render();
   }).catch(function () { /* offline cache unavailable; app still runs */ });
 }
-if (view === "show" && "wakeLock" in navigator) {
-  navigator.wakeLock.request("screen").catch(function () {});
-}
+requestWakeLock();

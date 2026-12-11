@@ -7,7 +7,7 @@ and play them during the show.
 
 1. Unzip `live-cue-board.zip`.
 2. Open `index.html` in Chrome.
-3. Tap **Choose app folder** and pick the unzipped folder.
+3. Tap **Choose folder** and pick the unzipped folder.
 
 Audio saves in the `sounds` folder. Settings save in
 `settings/app-state.js`. Keep the folder together. No install needed.
@@ -15,12 +15,13 @@ The hosted page, this download, and GitHub all run these same files.
 
 ## Main controls
 
-- **+** adds sounds from your device.
+- **Add sounds** adds audio from your device. Search finds it again.
 - **GO** (or Spacebar) plays the next cue.
 - **Enter** undoes the last GO.
 - **Backspace** or **Escape** stops everything.
 - Tap a soundboard tile to play it. Tap it again to stop it.
 - **Shows** switches shows. **?** opens help.
+- **Check show** lists broken cues before the performance.
 - Cues can fade in/out, crossfade into the next song, and count down.
-  Tap a fade preset or drag the sliders — cue edits save themselves.
+  Tap a fade preset or drag the sliders — edits save themselves.
   Notes and a show log live in Show. Changelog is in Settings.

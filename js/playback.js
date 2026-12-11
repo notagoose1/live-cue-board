@@ -34,6 +34,9 @@ function stopInstance(key) {
   pendingFollow = pendingFollow.filter(function (p) { return p.instanceKey !== key; });
 }
 function panicStop(logIt) {
+  var wasActive = instances.size > 0 || activeWait || pendingAuto ||
+    pendingFollow.length > 0 || cueCountdown;
+  if (!wasActive) { render(); return; }
   if (logIt) addLog("stop", "Stop all");
   Array.from(instances.keys()).forEach(stopInstance);
   activeWait = null;
