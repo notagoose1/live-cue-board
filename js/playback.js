@@ -6,10 +6,10 @@ function clearCrossfadeTimer(inst) {
 }
 function cancelFade(inst) {
   if (!inst) return;
-  if (inst.fadeFrame) cancelAnimationFrame(inst.fadeFrame);
   if (inst.fadeTimer) clearInterval(inst.fadeTimer);
-  inst.fadeFrame = null;
+  if (inst.fadeDoneTimer) clearTimeout(inst.fadeDoneTimer);
   inst.fadeTimer = null;
+  inst.fadeDoneTimer = null;
   inst.fadingTo = null;
 }
 function applyInstanceVolume(inst) {
@@ -74,24 +74,30 @@ function fadeInstance(key, toLevel, seconds, curve) {
   var target = Math.min(1, Math.max(0, toLevel));
   var durationMs = Math.max(30, (seconds || 0) * 1000);
   inst.fadingTo = target;
-  var started = null;
-  function step(now) {
+  // Timer-driven, not requestAnimationFrame: rAF stops in a hidden
+  // tab, which froze crossfades mid-level when the operator
+  // alt-tabbed away. The level is computed from elapsed time, so
+  // even a throttled background timer lands the fade on schedule.
+  var started = performance.now();
+  function finish() {
     if (instances.get(key) !== inst) return;
-    if (started === null) started = now;
-    var t = Math.min(1, (now - started) / durationMs);
-    inst.level = from + (target - from) * fadeCurve(curve, t);
-    applyInstanceVolume(inst);
-    if (t < 1) {
-      inst.fadeFrame = requestAnimationFrame(step);
-      return;
-    }
-    inst.fadeFrame = null;
-    inst.fadingTo = null;
+    cancelFade(inst);
     inst.level = target;
     applyInstanceVolume(inst);
     if (target <= 0.001) { stopInstance(key); render(); }
   }
-  inst.fadeFrame = requestAnimationFrame(step);
+  function step() {
+    if (instances.get(key) !== inst) { cancelFade(inst); return; }
+    var t = Math.min(1, (performance.now() - started) / durationMs);
+    inst.level = from + (target - from) * fadeCurve(curve, t);
+    applyInstanceVolume(inst);
+    if (t >= 1) finish();
+  }
+  step();
+  if (instances.get(key) === inst && inst.fadingTo !== null) {
+    inst.fadeTimer = setInterval(step, 25);
+    inst.fadeDoneTimer = setTimeout(finish, durationMs + 30);
+  }
 }
 // Pause/resume in one place, so a fade never keeps running (and
 // silently changing the level) while its sound is paused.
@@ -115,15 +121,20 @@ function scheduleFadeOut(inst) {
   if (inst.fadeOutTimer) clearTimeout(inst.fadeOutTimer);
   inst.fadeOutTimer = null;
   if (!inst.fadeOutSec || inst.el.loop) return;
-  var duration = isFinite(inst.el.duration) && inst.el.duration > 0
-    ? inst.el.duration : inst.durationSec;
-  if (!duration) {
+  var realDuration = isFinite(inst.el.duration) && inst.el.duration > 0
+    ? inst.el.duration : null;
+  var duration = realDuration || inst.durationSec;
+  if (!realDuration) {
+    // Stored duration is a guess until metadata loads; reschedule
+    // with the real length so the fade lands at the true end.
     inst.el.addEventListener("loadedmetadata", function onMeta() {
       inst.el.removeEventListener("loadedmetadata", onMeta);
-      if (instances.get(inst.key) === inst) scheduleFadeOut(inst);
+      if (instances.get(inst.key) === inst && !inst.el.paused) {
+        scheduleFadeOut(inst);
+      }
     });
-    return;
   }
+  if (!duration) return;
   var remainingMs = Math.max(0,
     (duration - inst.fadeOutSec - inst.el.currentTime) * 1000);
   inst.fadeOutTimer = setTimeout(function () {
@@ -142,17 +153,18 @@ function scheduleCrossfade(inst, nextCueId) {
   if (!inst || !inst.crossfadeSec || inst.el.loop || inst.el.paused) return;
   var next = cues().find(function (c) { return c.id === nextCueId; });
   if (!next || next.kind !== "sound") return;
-  var duration = isFinite(inst.el.duration) && inst.el.duration > 0
-    ? inst.el.duration : inst.durationSec;
-  if (!duration) {
+  var realDuration = isFinite(inst.el.duration) && inst.el.duration > 0
+    ? inst.el.duration : null;
+  var duration = realDuration || inst.durationSec;
+  if (!realDuration) {
     inst.el.addEventListener("loadedmetadata", function onMeta() {
       inst.el.removeEventListener("loadedmetadata", onMeta);
       if (instances.get(inst.key) === inst) {
         scheduleCrossfade(inst, nextCueId);
       }
     });
-    return;
   }
+  if (!duration) return;
   var remainingMs = Math.max(0,
     (duration - inst.crossfadeSec - inst.el.currentTime) * 1000);
   inst.crossfadeTimer = setTimeout(function () {
@@ -196,7 +208,8 @@ function playInstance(key, cueId, sound, title, level, loop, opts) {
     var el = new Audio(src);
     el.preload = "auto";
     inst = { key: key, el: el, src: src, soundId: sound.id, cueId: cueId,
-      title: title, level: level, fadeFrame: null, fadingTo: null,
+      title: title, level: level, fadeTimer: null, fadeDoneTimer: null,
+      fadingTo: null,
       fadeOutTimer: null,
       crossfadeTimer: null, fadeOutSec: 0, crossfadeSec: 0,
       durationSec: null };
@@ -307,13 +320,30 @@ function fireCue(cue, index, depth) {
     // (or its own longer fade-in, if it has one).
     var crossfadeSec = 0;
     if (soundSrc(sound)) {
+      var loudest = -1;
       Array.from(instances.values()).forEach(function (inst) {
         if (inst.key === "cue:" + cue.id ||
             inst.key.indexOf("cue:") !== 0 || inst.el.paused ||
             !(inst.crossfadeSec > 0)) return;
-        crossfadeSec = Math.max(crossfadeSec, inst.crossfadeSec);
+        // Never fade longer than the song has left: pressing GO
+        // near the end used to cut the old song hard when the file
+        // ended mid-crossfade. The next cue fades in over the
+        // same shortened time, so the pair still overlaps evenly.
+        var fadeSec = inst.crossfadeSec;
+        if (!inst.el.loop) {
+          var dur = isFinite(inst.el.duration) && inst.el.duration > 0
+            ? inst.el.duration : inst.durationSec;
+          if (dur) {
+            fadeSec = Math.min(fadeSec,
+              Math.max(0.05, dur - inst.el.currentTime));
+          }
+        }
+        if (inst.level > loudest) {
+          loudest = inst.level;
+          crossfadeSec = fadeSec;
+        }
         clearCrossfadeTimer(inst);
-        fadeInstance(inst.key, 0, inst.crossfadeSec, "out");
+        fadeInstance(inst.key, 0, fadeSec, "out");
       });
     }
     playInstance("cue:" + cue.id, cue.id, sound, cue.title,

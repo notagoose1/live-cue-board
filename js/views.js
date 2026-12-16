@@ -1,7 +1,16 @@
 // Live Cue Board — rendering the show, soundboard, setup, settings, dialogs.
 // ---------- rendering ----------
-var APP_VERSION = "v1.0.3";
+var APP_VERSION = "v1.0.4";
 var CHANGELOG = [
+  { version: "v1.0.4", notes: [
+    "cleaner, more modern look — calmer colors, tidier spacing and type",
+    "the standby cue and the next cue stand out more, and GO and STOP are clearer",
+    "proper icons instead of emoji — same buttons, same places",
+    "cue rows and soundboard tiles are easier to read at a distance",
+    "crossfade fixed: pressing GO near the end of a song no longer cuts it off — it fades out over the time left while the next cue fades in",
+    "fades keep running even if you switch away from the tab mid-fade",
+    "nothing moved and nothing was removed — your shows and sounds are untouched",
+  ] },
   { version: "v1.0.3", notes: [
     "cleaner header and empty screens — dead controls are gone",
     "Check show catches broken cues before you press GO",
@@ -16,9 +25,75 @@ var CHANGELOG = [
     "updated fade options to fade into the next song",
   ] },
 ];
+// One consistent stroke-icon set (inline SVG, currentColor) instead
+// of emoji, so every control reads the same on every device.
+var ICON_PATHS = {
+  play: '<path d="M8 5.5v13l11-6.5z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/>' +
+    '<rect x="14" y="5" width="4" height="14" rx="1"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/>' +
+    '<rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/>' +
+    '<rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/>' +
+    '<rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/>' +
+    '<path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  sliders: '<path d="M4 7h8M18 7h2M4 12h2M12 12h8M4 17h10M20 17h0"/>' +
+    '<circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/>' +
+    '<circle cx="17" cy="17" r="2.2"/>',
+  music: '<path d="M9 18V6l11-2v11.5"/>' +
+    '<circle cx="6" cy="18" r="3"/><circle cx="17" cy="15.5" r="3"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  volume: '<path d="M11 5 6.5 9H3v6h3.5L11 19z"/>' +
+    '<path d="M15 9a4.5 4.5 0 0 1 0 6M17.8 6.2a8.5 8.5 0 0 1 0 11.6"/>',
+  help: '<circle cx="12" cy="12" r="9"/>' +
+    '<path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.3c-.7.3-.9.9-.9 1.7"/>' +
+    '<path d="M12 17h.01"/>',
+  refresh: '<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/>' +
+    '<path d="M21 3.5V9h-5.5"/>',
+  reset: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/>' +
+    '<path d="M3 3.5V9h5.5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/>' +
+    '<path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/>',
+  moon: '<path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a7 7 0 0 0 10 10z"/>',
+  chevron: '<path d="m6 9.5 6 6 6-6"/>',
+  chevronUp: '<path d="m6 14.5 6-6 6 6"/>',
+  trash: '<path d="M3.5 6h17M8.5 6V4h7v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/>' +
+    '<path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
+  unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/>' +
+    '<path d="M8 11V7.5a4 4 0 0 1 7.7-1.6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.8-4.8"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  check: '<path d="m4.5 12.5 5 5L19.5 7"/>',
+  alert: '<path d="M12 3.5 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.6h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+  hold: '<path d="M8.2 3.5h7.6l4.7 4.7v7.6l-4.7 4.7H8.2l-4.7-4.7V8.2z"/>' +
+    '<path d="M12 8v4.5M12 16.4h.01"/>',
+  fade: '<path d="m3.5 6.5 5.5 5.5 4-4 7.5 7.5"/>' +
+    '<path d="M14.5 15.5h6v-6"/>',
+  download: '<path d="M12 3.5v11M6.5 10 12 15.5 17.5 10"/>' +
+    '<path d="M4 17.5v2A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5v-2"/>',
+  upload: '<path d="M12 15V4M6.5 8.5 12 3l5.5 5.5"/>' +
+    '<path d="M4 17.5v2A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5v-2"/>',
+  undo: '<path d="M8.5 14 4 9.5 8.5 5"/><path d="M4 9.5h9.5a6 6 0 0 1 0 12H10"/>',
+  redo: '<path d="m15.5 14 4.5-4.5L15.5 5"/><path d="M20 9.5h-9.5a6 6 0 0 0 0 12H14"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/>' +
+    '<circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  pencil: '<path d="M16.5 3.5 20.5 7.5 8.5 19.5 4 21l1.5-4.5z"/>',
+  repeat: '<path d="m16.5 2.5 4 4-4 4"/><path d="M3.5 11.5v-1a4 4 0 0 1 4-4h13"/>' +
+    '<path d="m7.5 21.5-4-4 4-4"/><path d="M20.5 12.5v1a4 4 0 0 1-4 4h-13"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+};
+function icon(name) {
+  var filled = name === "play" || name === "stop" || name === "pause";
+  return '<svg class="ic' + (filled ? " fill" : "") +
+    '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    (ICON_PATHS[name] || "") + "</svg>";
+}
 function kindGlyph(kind) {
-  return { sound: "\u266b", wait: "\u25f7", manual: "\u270b",
-    fade: "\u2198", stop: "\u25a0", pause: "\u275a\u275a" }[kind] || "";
+  return icon({ sound: "music", wait: "clock", manual: "hold",
+    fade: "fade", stop: "stop", pause: "pause" }[kind] || "music");
 }
 function kindLabel(kind) {
   return { sound: "Sound", wait: "Wait", manual: "Manual hold",
@@ -51,12 +126,12 @@ function soundMatches(sound) {
 }
 function renderSoundSearch() {
   if (state.sounds.length < 6 && !soundSearch) return "";
-  return '<label class="sound-search"><span aria-hidden="true">⌕</span>' +
+  return '<label class="sound-search">' + icon("search") +
     '<input type="search" id="sound-search" value="' + esc(soundSearch) +
     '" placeholder="Search sounds" aria-label="Search sounds">' +
     (soundSearch
       ? '<button type="button" data-action="clear-sound-search" ' +
-        'aria-label="Clear sound search">✕</button>'
+        'aria-label="Clear sound search">' + icon("x") + '</button>'
       : "") + "</label>";
 }
 // Pre-show check: everything that would bite mid-show, in one list.
@@ -125,11 +200,12 @@ function renderShowCheck() {
   var html = '<div class="show-check" role="status">' +
     '<div class="row"><p class="grow" style="margin:0;font-weight:900">' +
     (issues.length
-      ? "⚠ " + issues.length + (issues.length === 1 ? " thing" : " things") +
+      ? icon("alert") + " " + issues.length +
+        (issues.length === 1 ? " thing" : " things") +
         " to fix before the show"
-      : "✓ Ready — every cue checks out") + "</p>" +
+      : icon("check") + " Ready — every cue checks out") + "</p>" +
     '<button type="button" class="icon-btn" data-action="check-show" ' +
-    'aria-label="Close show check">✕</button></div>';
+    'aria-label="Close show check">' + icon("x") + '</button></div>';
   if (!issues.length) {
     html += '<p class="small dim" style="margin:0.35rem 0 0">' +
       "Sounds attached, files present, targets set. Lock the show and run it.</p>";
@@ -151,16 +227,16 @@ function renderShowCheck() {
 
 function renderHeader() {
   var counts = offlineCounts();
-  var tabs = [["show", "▶", "Show"], ["board", "▦", "Soundboard"],
-    ["setup", "☰", "Setup"], ["settings", "⚙", "Settings"]];
+  var tabs = [["show", "play", "Show"], ["board", "grid", "Soundboard"],
+    ["setup", "list", "Setup"], ["settings", "sliders", "Settings"]];
   var html = '<header class="bar">';
   html += '<nav class="tabs" role="group" aria-label="View">';
   tabs.forEach(function (t) {
     var disabled = state.locked && (t[0] === "setup" || t[0] === "settings");
     html += '<button type="button" data-action="view" data-view="' + t[0] +
       '" aria-pressed="' + (view === t[0]) + '"' + (disabled ? " disabled" : "") +
-      '><span class="tab-icon" aria-hidden="true">' + t[1] + "</span>" + t[2] +
-      (disabled ? " 🔒" : "") + "</button>";
+      '><span class="tab-icon" aria-hidden="true">' + icon(t[1]) + "</span>" + t[2] +
+      (disabled ? " " + icon("lock") : "") + "</button>";
   });
   html += "</nav>";
   // Shows switcher: current show, always one tap away.
@@ -170,25 +246,26 @@ function renderHeader() {
     'aria-controls="show-switcher-panel" aria-label="' +
     esc(show() ? "Switch show. Current show: " + show().name : "Switch show. No show yet") +
     '" title="Switch, create, or delete shows">' +
-    '<span class="shows-icon" aria-hidden="true">♫</span>' +
+    '<span class="shows-icon" aria-hidden="true">' + icon("music") + '</span>' +
     '<span class="shows-current">' + esc(show() ? show().name : "No show yet") + "</span>" +
-    '<span class="shows-chevron' + (showsMenuOpen ? " open" : "") + '" aria-hidden="true">▾</span></button>';
+    '<span class="shows-chevron' + (showsMenuOpen ? " open" : "") + '" aria-hidden="true">' + icon("chevron") + '</span></button>';
   if (showsMenuOpen) html += renderShowsPanel();
   html += "</span>";
   // App-folder storage status: one compact control, not a banner.
   // The full explanation lives in Settings and the add dialog.
   if (folderStatus.supported) {
     if (folderSyncing) {
-      html += '<span class="folder-chip" role="status">◌ Folder…</span>';
+      html += '<span class="folder-chip" role="status">' + icon("folder") + " Folder…</span>";
     } else if (folderReady()) {
       html += '<span class="folder-chip ready" title="Audio saves in sounds/ and settings save in settings/app-state.js">' +
-        "● " + esc(folderStatus.name || "Folder") +
+        '<span class="status-dot" aria-hidden="true">●</span> ' +
+        esc(folderStatus.name || "Folder") +
         (folderStatus.pendingSave ? " · saving…" : "") + "</span>";
     } else if (!state.locked) {
       html += '<button type="button" class="folder-chip action" data-action="connect-folder" ' +
         'aria-label="' + (folderStatus.name ? "Reconnect app folder" : "Choose app folder") +
         '" title="Pick the live-cue-board folder so audio saves in sounds/ and settings save in settings/">' +
-        "📁 " + (folderStatus.name ? "Reconnect folder" : "Choose folder") + "</button>";
+        icon("folder") + (folderStatus.name ? "Reconnect folder" : "Choose folder") + "</button>";
     }
   }
   if (state.sounds.length && counts.total) {
@@ -199,26 +276,26 @@ function renderHeader() {
         ? "● Offline ready"
         : "○ Offline " + counts.ready + "/" + counts.total) + "</span>";
   }
-  html += '<label class="master"><span aria-hidden="true">🔊</span>' +
+  html += '<label class="master"><span aria-hidden="true">' + icon("volume") + '</span>' +
     '<input type="range" min="0" max="100" value="' +
     Math.round(state.settings.masterVolume * 100) +
     '" data-action-input="master-volume" aria-label="Master volume"> ' +
     '<span class="mono" data-master-label>' + Math.round(state.settings.masterVolume * 100) + "%</span></label>";
   html += '<span class="header-icons">' +
     '<button type="button" class="icon-btn help-btn" data-action="help-open" ' +
-    'aria-label="Help — walk through the app" title="Help">?</button>' +
+    'aria-label="Help — walk through the app" title="Help">' + icon("help") + '</button>' +
     '<button type="button" class="icon-btn" data-action="rescan" ' +
-    'aria-label="Rescan files" title="Rescan files — re-read config, sounds, shows, and theme">⟳</button>' +
+    'aria-label="Rescan files" title="Rescan files — re-read config, sounds, shows, and theme">' + icon("refresh") + '</button>' +
     '<button type="button" class="icon-btn" data-action="theme" aria-label="' +
     (state.settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme") +
     '" title="' + (state.settings.theme === "dark" ? "Light theme" : "Dark theme") + '">' +
-    (state.settings.theme === "dark" ? "☀" : "🌙") + "</button></span>";
+    icon(state.settings.theme === "dark" ? "sun" : "moon") + "</button></span>";
   if (installPrompt) {
     html += '<button type="button" class="pill accent" data-action="install">Install app</button>';
   }
   // Panic stop only earns its space while something can be stopped.
   if (view !== "show" && audioActive()) {
-    html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">■ Stop all ' +
+    html += '<button type="button" class="pill danger" data-action="panic" aria-label="Panic stop all audio (Backspace)">' + icon("stop") + ' Stop all ' +
       '<kbd class="kbd-inline">⌫ Backspace</kbd></button>';
   }
   html += "</header>";
@@ -235,7 +312,7 @@ function renderShowsPanel() {
   html += '<div class="shows-panel-head"><div class="grow">' +
     "<h2>Switch show</h2>" +
     '<p class="small dim">Pick a show, make a new one, or delete one you do not need.</p></div>' +
-    '<button type="button" class="icon-btn" data-action="shows-close" aria-label="Close shows">✕</button></div>';
+    '<button type="button" class="icon-btn" data-action="shows-close" aria-label="Close shows">' + icon("x") + '</button></div>';
   if (!state.shows.length) {
     html += '<p class="shows-empty">No shows yet. Create your first one below.</p>';
   } else {
@@ -261,7 +338,7 @@ function renderShowsPanel() {
         html += '<button type="button" class="icon-btn shows-delete" data-action="delete-show-menu" data-id="' +
           esc(s.id) + '" aria-label="Delete show ' + esc(s.name) + '" title="' +
           (state.locked ? "Unlock to delete shows" : "Delete " + esc(s.name)) + '"' +
-          (state.locked ? " disabled" : "") + ">🗑</button>";
+          (state.locked ? " disabled" : "") + ">" + icon("trash") + "</button>";
       }
       html += "</li>";
     });
@@ -297,13 +374,13 @@ var HELP_STEPS = [
   ], action: "shows", actionLabel: "Open the Shows tab" },
   { title: "Add audio files", points: [
     "First tap Choose app folder and pick the live-cue-board folder (the one with index.html). Chrome asks once so the app can save into it.",
-    "Tap Add sounds (or the round + button on the Soundboard), or use the button below.",
+    "Tap Add sounds (or the + button on the Soundboard), or use the button below.",
     "Choose or drag in files from this device. Each file is copied into the sounds folder on disk.",
     "MP4/MOV files work too — only their audio track plays, with no video shown.",
   ], view: "setup", setupTab: "sounds", action: "add-sounds", actionLabel: "Add audio files" },
   { title: "Library, pages, and notes", points: [
     "Setup → Sounds & pages lists every sound. Tap play to preview it.",
-    "Use + Cue to put it into the current show. The cogwheel sets name, note, level, page, trigger key, and file source — edits save themselves. Search appears once the library grows.",
+    "Use + Cue to put it into the current show. The options button on each sound sets name, note, level, page, trigger key, and file source — edits save themselves. Search appears once the library grows.",
     "Pages group tiles by skit, act, or event.",
     "In Show, Notes for the standby cue holds the cue note and the sound note — the line to listen for, level warnings, anything.",
   ], view: "setup", setupTab: "sounds" },
@@ -347,7 +424,7 @@ var HELP_STEPS = [
   { title: "Run the show", points: [
     "In Show, NEXT · STANDBY is the clear next cue. Press GO or Spacebar to fire it.",
     "Timecode starts on the first GO and can be paused/started. Reset TC zeroes just the clock; Reset also puts standby back on cue one.",
-    "Tap a sound cue to play or stop it by hand. ◎ puts standby on that cue.",
+    "Tap a sound cue to play or stop it by hand. The target button on a cue puts standby on that cue.",
   ], view: "show" },
   { title: "Undo GO and show log", points: [
     "After a GO, Undo GO appears in the bottom console away from GO/STOP. It puts standby back and stops what that GO started.",
@@ -374,11 +451,11 @@ function renderHelp() {
   var isLast = helpStep === HELP_STEPS.length - 1;
   var targetBlocked = state.locked && (step.view === "setup" || step.view === "settings");
   var html = '<div class="help-card" role="dialog" aria-label="Help walkthrough">';
-  html += '<div class="row"><span class="help-glyph" aria-hidden="true">?</span>' +
+  html += '<div class="row"><span class="help-glyph" aria-hidden="true">' + icon("help") + '</span>' +
     '<p class="mono small dim" style="margin:0;font-weight:900;letter-spacing:0.08em">HELP · STEP ' +
     (helpStep + 1) + " OF " + HELP_STEPS.length + "</p>" +
     '<span class="grow"></span>' +
-    '<button type="button" class="icon-btn" data-action="help-close" aria-label="Close help">✕</button></div>';
+    '<button type="button" class="icon-btn" data-action="help-close" aria-label="Close help">' + icon("x") + '</button></div>';
   html += '<div class="help-progress" aria-hidden="true"><span style="width:' +
     ((helpStep + 1) / HELP_STEPS.length * 100) + '%"></span></div>';
   html += '<div aria-live="polite"><h2>' + esc(step.title) + "</h2><ul>";
@@ -425,7 +502,7 @@ function renderCueRow(cue, index, context) {
     esc(context === "setup" ? "Select cue " + cue.number + ", " + cue.title
       : cue.kind === "sound" ? (playing ? "Stop" : "Play") + " cue " + cue.number + ", " + cue.title
       : "Put standby on cue " + cue.number + ", " + cue.title) + '">';
-  html += '<span class="cue-num">' + (isDone && !playing ? "✓" : esc(cue.number)) + "</span>";
+  html += '<span class="cue-num">' + (isDone && !playing ? icon("check") : esc(cue.number)) + "</span>";
   html += '<span class="grow"><span class="cue-title-row">' +
     '<span class="kind-icon" aria-hidden="true">' + kindGlyph(cue.kind) + "</span>" +
     '<span class="cue-title">' + esc(cue.title) + "</span> ";
@@ -461,12 +538,12 @@ function renderCueRow(cue, index, context) {
   html += '<span class="follow-label">' + followLabel(cue) + "</span></button>";
   if (context === "show" && !state.locked && !isStandby) {
     html += '<button type="button" class="standby-btn" data-action="standby-here" data-id="' + esc(cue.id) +
-      '" aria-label="Put standby on cue ' + esc(cue.number) + ", " + esc(cue.title) + '" title="Standby here">◎</button>';
+      '" aria-label="Put standby on cue ' + esc(cue.number) + ", " + esc(cue.title) + '" title="Standby here">' + icon("target") + '</button>';
   }
   if (context === "setup") {
     html += '<span class="cue-move">' +
-      '<button type="button" data-action="cue-up" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' earlier"' + (index === 0 ? " disabled" : "") + ">↑</button>" +
-      '<button type="button" data-action="cue-down" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' later"' + (index === list.length - 1 ? " disabled" : "") + ">↓</button>" +
+      '<button type="button" data-action="cue-up" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' earlier"' + (index === 0 ? " disabled" : "") + ">" + icon("chevronUp") + "</button>" +
+      '<button type="button" data-action="cue-down" data-id="' + esc(cue.id) + '" aria-label="Move cue ' + esc(cue.number) + ' later"' + (index === list.length - 1 ? " disabled" : "") + ">" + icon("chevron") + "</button>" +
       "</span>";
   }
   html += "</div>";
@@ -484,7 +561,7 @@ function renderStandbyNotes(cue) {
   if (state.locked && !hasNotes) return "";
   var html = '<details id="standby-notes" class="notes-panel"' +
     (hasNotes ? " open" : "") + ">" +
-    '<summary><span aria-hidden="true">✎</span> Notes for cue ' +
+    '<summary><span aria-hidden="true">' + icon("pencil") + '</span> Notes for cue ' +
     esc(cue.number) +
     (hasNotes ? ' <span class="notes-dot" aria-hidden="true"></span>' : "") +
     '<span class="notes-saved">' +
@@ -519,9 +596,9 @@ function renderNowPlaying() {
   instances.forEach(function (inst, key) {
     var paused = inst.el.paused;
     var fading = inst.fadingTo != null && inst.fadingTo <= 0.001;
-    html += '<li class="now-row"><span aria-hidden="true">♫</span>' +
+    html += '<li class="now-row"><span aria-hidden="true">' + icon("music") + '</span>' +
       '<span class="grow now-title">' + esc(inst.title) +
-      (inst.el.loop ? ' <span class="dim" aria-label="looping">↻</span>' : "") +
+      (inst.el.loop ? ' <span class="dim" aria-label="looping">' + icon("repeat") + '</span>' : "") +
       '<span class="level-meter" aria-hidden="true"><span data-level="' +
       esc(key) + '" style="width:' + Math.round(inst.level * 100) +
       '%"></span></span></span>' +
@@ -532,7 +609,7 @@ function renderNowPlaying() {
       '<button type="button" class="icon-btn" data-action="instance-pause" ' +
       'data-id="' + esc(key) + '" aria-label="' +
       esc((paused ? "Resume " : "Pause ") + inst.title) + '">' +
-      (paused ? "▶" : "❚❚") + "</button>" +
+      icon(paused ? "play" : "pause") + "</button>" +
       '<button type="button" class="pill" data-action="instance-fade" ' +
       'data-id="' + esc(key) + '" data-fade-btn="' + esc(key) +
       '" aria-label="Fade out ' + esc(inst.title) + '"' +
@@ -557,7 +634,7 @@ function renderShowLog() {
   var entries = logEntries();
   var latest = entries[0];
   var html = '<details id="show-log" class="log-panel"><summary>' +
-    '<span aria-hidden="true">☰</span> Show log ' +
+    '<span aria-hidden="true">' + icon("list") + '</span> Show log ' +
     '<span class="mono small dim">' + entries.length +
     (entries.length === 1 ? " entry" : " entries") +
     (latest ? " · last " +
@@ -592,7 +669,7 @@ function renderShowLog() {
   }
   html += '<div class="row" style="margin-top:0.75rem">' +
     '<button type="button" class="pill" data-action="export-log"' +
-    (entries.length ? "" : " disabled") + ">⬇ Export log</button>";
+    (entries.length ? "" : " disabled") + ">" + icon("download") + " Export log</button>";
   if (!state.locked) {
     if (confirmAction === "clear-log") {
       html += '<button type="button" class="pill danger-solid" ' +
@@ -639,7 +716,7 @@ function renderShow() {
       (state.locked
         ? '<p class="small dim">The show is locked. Hold unlock below to set it up.</p>' +
           '<button type="button" class="panel-btn unlock" data-action="unlock-hold" ' +
-          'aria-label="Hold to unlock show mode">🔒 Locked — hold to unlock</button>'
+          'aria-label="Hold to unlock show mode">' + icon("lock") + ' Locked — hold to unlock</button>'
         : '<div class="row">' +
           (!show()
             ? '<button type="button" class="pill accent" data-action="shows-toggle">Create a show</button>'
@@ -667,7 +744,7 @@ function renderShow() {
     (timecode.running ? "Pause TC" : "Start TC") + "</button>" +
     '<button type="button" class="tc-btn" data-action="tc-reset" aria-label="Reset timecode to zero" ' +
     'title="Reset timecode to zero (standby and playing cues are untouched)"' +
-    (tcMs === 0 && !timecode.running ? " disabled" : "") + ">↺ Reset TC</button>" +
+    (tcMs === 0 && !timecode.running ? " disabled" : "") + ">" + icon("reset") + " Reset TC</button>" +
     "</span></div>";
   html += '<div aria-live="polite">';
   if (!show()) {
@@ -713,7 +790,7 @@ function renderShow() {
             ? "Cue " + (timerCue ? timerCue.number : "") + " auto-runs in"
             : "Cue " + (timerCue ? timerCue.number : "") + " should run in";
     html += '<div class="countdown-box"><div class="countdown-head">' +
-      '<span class="countdown-label">◷ ' + esc(timerLabel) +
+      '<span class="countdown-label">' + icon("clock") + " " + esc(timerLabel) +
       '</span><span class="countdown-value" data-countdown>' +
       fmtCountdown(remainSec) + "</span></div>" +
       '<div class="countdown-bar" role="progressbar" aria-label="Time remaining">' +
@@ -721,7 +798,7 @@ function renderShow() {
       (timer.totalSec > 0 ? Math.min(100, remainSec / timer.totalSec * 100) : 0) +
       '%"></span></div></div>';
   } else if (sCue && sCue.kind === "manual" && !finished) {
-    html += '<p class="hold-banner"><span aria-hidden="true">✋</span>' +
+    html += '<p class="hold-banner"><span aria-hidden="true">' + icon("hold") + '</span>' +
       "Holding here. Nothing fires until you press GO.</p>";
   }
   if (pendingFollow.length && sCue && !finished) {
@@ -732,16 +809,16 @@ function renderShow() {
   html += '<div class="panel-actions">';
   if (!state.locked) {
     html += '<button type="button" class="panel-btn" data-action="reset-show"' +
-      (list.length ? "" : " disabled") + ">↺ Reset</button>";
+      (list.length ? "" : " disabled") + ">" + icon("reset") + " Reset</button>";
   }
   if (state.locked) {
     html += '<button type="button" class="panel-btn unlock" data-action="unlock-hold" ' +
-      'aria-label="Hold to unlock show mode">🔒 Locked — hold to unlock</button>';
+      'aria-label="Hold to unlock show mode">' + icon("lock") + ' Locked — hold to unlock</button>';
   } else {
-    html += '<button type="button" class="panel-btn" data-action="lock-show">🔓 Lock show</button>';
+    html += '<button type="button" class="panel-btn" data-action="lock-show">' + icon("unlock") + ' Lock show</button>';
   }
   html += '<button type="button" class="panel-btn" data-action="check-show" ' +
-    'aria-expanded="' + showCheckOpen + '">✓ Check show</button>';
+    'aria-expanded="' + showCheckOpen + '">' + icon("check") + ' Check show</button>';
   html += '<p class="shortcut-line">SPACE = GO · ⏎ ENTER = undo GO · ⌫ = stop all</p>';
   html += "</div>";
   html += renderShowCheck();
@@ -794,7 +871,7 @@ function renderShow() {
   html += "</p>";
   if (activeWait || pendingAuto || cueCountdown) {
     var pillTimer = activeWait || pendingAuto || cueCountdown;
-    html += '<span class="countdown-pill" aria-label="Countdown time remaining">◷ ' +
+    html += '<span class="countdown-pill" aria-label="Countdown time remaining">' + icon("clock") + " " +
       '<span data-countdown>' +
       fmtCountdown(cueCountdown && cueCountdown.due && pillTimer === cueCountdown
         ? 0 : Math.max(0, (pillTimer.endsAt - Date.now()) / 1000)) +
@@ -805,7 +882,7 @@ function renderShow() {
   if (undoGo && show() && undoGo.showId === show().id) {
     html += '<button type="button" class="undo-go-btn" data-action="undo-go" ' +
       'aria-label="Undo GO for cue ' + esc(undoGo.cueNumber) + ", " + esc(undoGo.cueTitle) + '" ' +
-      'title="Undo the last GO (Enter or Ctrl/⌘+Z in Show view)">↩ Undo GO' +
+      'title="Undo the last GO (Enter or Ctrl/⌘+Z in Show view)">' + icon("undo") + ' Undo GO' +
       '<span class="undo-hint">⏎ Enter · cue ' + esc(undoGo.cueNumber) + "</span></button>";
   }
   html += "</div>";
@@ -815,7 +892,7 @@ function renderShow() {
     '<span class="go-word">' + goWord + '</span><span class="go-sub">' + goSub + "</span></button>" +
     '<button type="button" class="stop" data-action="panic" aria-label="Stop all sounds now (Backspace)"' +
     (audioActive() ? "" : " disabled") + '>' +
-    '<span class="stop-word">■ STOP</span>' +
+    '<span class="stop-word">' + icon("stop") + ' STOP</span>' +
     '<span class="go-sub">⌫ Backspace</span></button></div>';
   html += "</div></div>";
   return html;
@@ -868,19 +945,19 @@ function renderBoard() {
     html += '<div class="tile-wrap"><button type="button" class="tile' +
       (playing ? " playing" : "") + '" data-action="tile" data-id="' + esc(sound.id) +
       '" aria-label="' + esc((playing ? "Stop " : "Play ") + sound.title) + '">';
-    html += '<span class="play-glyph">' + (playing ? "■" : "▶") + "</span>";
+    html += '<span class="play-glyph">' + icon(playing ? "stop" : "play") + "</span>";
     if (sound.hotkey) html += '<kbd class="hotkey mono">' + esc(sound.hotkey) + "</kbd>";
     html += '<span class="tile-title">' + esc(sound.title) + "</span>";
     html += '<span class="tile-meta mono">' + esc(soundMeta(sound)) +
       " · level " + Math.round(sound.volume * 100) + "%" +
       (playing ? " · PLAYING" : "") + "</span>";
     if (missingLocal.has(sound.id)) {
-      html += '<span class="missing">File missing — re-link in its cogwheel options</span>';
+      html += '<span class="missing">File missing — re-link it in its options</span>';
     }
     if (playing) html += '<span class="progress"><span data-progress="' + esc(key) + '" style="width:0%"></span></span>';
     html += "</button>";
     html += '<button type="button" class="cog" data-action="sound-options" data-id="' +
-      esc(sound.id) + '" aria-label="Options for ' + esc(sound.title) + '" title="Sound options">⚙</button>';
+      esc(sound.id) + '" aria-label="Options for ' + esc(sound.title) + '" title="Sound options">' + icon("sliders") + '</button>';
     html += "</div>";
   });
   return html + "</div>";
@@ -895,8 +972,8 @@ function renderSetup() {
         (setupTab === t[0]) + '">' + t[1] + "</button>";
     });
   html += '<span class="grow"></span>' +
-    '<button type="button" class="pill" data-action="undo"' + (undoStack.length ? "" : " disabled") + ">↩ Undo</button>" +
-    '<button type="button" class="pill" data-action="redo"' + (redoStack.length ? "" : " disabled") + ">↪ Redo</button></div>";
+    '<button type="button" class="pill" data-action="undo"' + (undoStack.length ? "" : " disabled") + ">" + icon("undo") + " Undo</button>" +
+    '<button type="button" class="pill" data-action="redo"' + (redoStack.length ? "" : " disabled") + ">" + icon("redo") + " Redo</button></div>";
 
   if (setupTab === "cues") {
     if (!show()) {
@@ -912,7 +989,7 @@ function renderSetup() {
       "cue it in the same step. MP4/MOV files play their audio track only.</p></div>" +
       '<span class="row">' +
       '<button type="button" class="pill" data-action="check-show" ' +
-      'aria-expanded="' + showCheckOpen + '">✓ Check show</button>' +
+      'aria-expanded="' + showCheckOpen + '">' + icon("check") + ' Check show</button>' +
       '<button type="button" class="pill" data-action="renumber" ' +
       'title="Renumber cues 1, 2, 3 in list order"' +
       (cues().length < 2 ? " disabled" : "") + '>Renumber 1, 2, 3…</button></span></div>' +
@@ -927,7 +1004,7 @@ function renderSetup() {
       }).join("") + "</select></label>" +
       '<button type="button" class="pill accent" data-action="add-audio-cue"' +
       (state.sounds.length ? "" : " disabled") + ">+ Add audio cue</button>" +
-      '<label class="pill standby" style="display:inline-block">⬆ Add file &amp; cue' +
+      '<label class="pill standby" style="display:inline-flex"> ' + icon("upload") + ' Add file &amp; cue' +
       '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.caf,.mp4,.m4v,.mov" ' +
       'data-action-change="add-file-cue" style="display:none" ' +
       'aria-label="Choose an audio file to add as a cue"></label></div>';
@@ -979,18 +1056,18 @@ function renderSetup() {
         html += '<li class="sound-row">' +
           '<button type="button" class="icon-btn" data-action="tile" data-id="' + esc(sound.id) +
           '" aria-label="' + esc((playing ? "Stop " : "Preview ") + sound.title) + '">' +
-          (playing ? "■" : "▶") + "</button>" +
+          icon(playing ? "stop" : "play") + "</button>" +
           '<span class="grow"><b>' + esc(sound.title) + '</b><span class="mono small dim" style="display:block">' +
           esc(soundMeta(sound)) + " · level " + Math.round(sound.volume * 100) + "% · " +
           esc((state.pages.find(function (p) { return p.id === sound.pageId; }) || {}).name || "No page") +
           (sound.hotkey ? " · key " + esc(sound.hotkey) : "") +
           (sound.note ? " · has note" : "") +
           (missingLocal.has(sound.id) ? " · NOT ON THIS DEVICE" : "") + "</span></span>" +
-          '<button type="button" class="icon-btn" data-action="sound-up" data-id="' + esc(sound.id) + '" aria-label="Move ' + esc(sound.title) + ' earlier"' + (index === 0 ? " disabled" : "") + ">↑</button>" +
-          '<button type="button" class="icon-btn" data-action="sound-down" data-id="' + esc(sound.id) + '" aria-label="Move ' + esc(sound.title) + ' later"' + (index === state.sounds.length - 1 ? " disabled" : "") + ">↓</button>" +
+          '<button type="button" class="icon-btn" data-action="sound-up" data-id="' + esc(sound.id) + '" aria-label="Move ' + esc(sound.title) + ' earlier"' + (index === 0 ? " disabled" : "") + ">" + icon("chevronUp") + "</button>" +
+          '<button type="button" class="icon-btn" data-action="sound-down" data-id="' + esc(sound.id) + '" aria-label="Move ' + esc(sound.title) + ' later"' + (index === state.sounds.length - 1 ? " disabled" : "") + ">" + icon("chevron") + "</button>" +
           '<button type="button" class="pill" data-action="sound-add-cue" data-id="' + esc(sound.id) + '">+ Cue</button>' +
           '<button type="button" class="icon-btn" data-action="sound-options" data-id="' + esc(sound.id) +
-          '" aria-label="Options for ' + esc(sound.title) + '">⚙</button></li>';
+          '" aria-label="Options for ' + esc(sound.title) + '">' + icon("sliders") + '</button></li>';
       });
       html += "</ul>";
     }
@@ -1056,9 +1133,9 @@ function renderSetup() {
     '<p class="small dim">Export packs the current show into one .cueboard.json file. ' +
     "Sounds travel as references (re-link device files on a new device), " +
     "so big files never bloat the export.</p>" +
-    '<div class="row"><button type="button" class="pill accent" data-action="export-show">⬇ Export ' +
+    '<div class="row"><button type="button" class="pill accent" data-action="export-show">' + icon("download") + ' Export ' +
     esc(show() ? "“" + show().name + "”" : "show") + "</button>" +
-    '<label class="pill" style="display:inline-block">⬆ Import show file' +
+    '<label class="pill" style="display:inline-flex"> ' + icon("upload") + ' Import show file' +
     '<input type="file" accept=".json,application/json" data-action-change="import-show" class="hidden" style="display:none" aria-label="Import show file"></label></div></div>';
   return html;
 }
@@ -1177,7 +1254,7 @@ function renderCueInspector(cue) {
         " (" + esc(soundMeta(s)) + ")</option>";
     });
     html += "</select></label>";
-    html += '<label class="pill standby" style="display:inline-block">⬆ Add a file from this computer for this cue' +
+    html += '<label class="pill standby" style="display:inline-flex"> ' + icon("upload") + ' Add a file from this computer for this cue' +
       '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.caf,.mp4,.m4v,.mov" ' +
       'data-action-change="add-file-for-cue" data-id="' + esc(cue.id) +
       '" style="display:none" aria-label="Choose a file for this cue"></label>';
@@ -1345,7 +1422,7 @@ function renderCueInspector(cue) {
   html += '<div class="inspector-foot">' +
     '<span class="small dim" data-cue-save-state role="status">' +
     (draft ? "● Unsaved — finish typing and it saves itself"
-           : "✓ Saved — edits save themselves") + "</span>" +
+           : icon("check") + " Saved — edits save themselves") + "</span>" +
     '<span class="grow"></span>' +
     (draft
       ? '<button type="button" class="pill" data-action="discard-cue-draft" data-id="' +
@@ -1389,9 +1466,9 @@ function renderSettings() {
       "the app folder to store them as files: audio in <span class=\"mono\">sounds/</span>, " +
       "settings in <span class=\"mono\">settings/app-state.js</span>.</p>";
   } else if (folderSyncing) {
-    html += '<p class="mono small dim" role="status">◌ Connecting app folder…</p>';
+    html += '<p class="mono small dim" role="status">' + icon("folder") + ' Connecting app folder…</p>';
   } else if (folderReady()) {
-    html += '<p class="mono small dim">● Saving to folder: ' +
+    html += '<p class="mono small dim"><span class="status-dot" aria-hidden="true">●</span> Saving to folder: ' +
       esc(folderStatus.name || "app folder") +
       (folderStatus.pendingSave ? " · saving…" : " · saved") + "</p>" +
       '<p class="small dim">Audio files: <span class="mono">sounds/</span> · ' +
@@ -1425,7 +1502,7 @@ function renderSettings() {
     ["dark", "light"].map(function (t) {
       return '<button type="button" class="pill' + (s.theme === t ? " standby" : "") +
         '" data-action="set-theme" data-id="' + t + '" aria-pressed="' + (s.theme === t) + '">' +
-        (t === "dark" ? "🌙 Dark" : "☀ Light") + "</button>";
+        icon(t === "dark" ? "moon" : "sun") + (t === "dark" ? " Dark" : " Light") + "</button>";
     }).join("") + "</div>";
   html += '<div class="row" style="margin-top:0.6rem"><span class="small"><b>Layout</b></span>' +
     [["auto", "Auto"], ["desktop", "Computer"], ["mobile", "Mobile"]].map(function (o) {
@@ -1466,7 +1543,7 @@ function renderSettings() {
       ? '<p class="mono small dim">Still in browser storage: ' + localSounds.length + " sounds · " + fmtFileSize(localBytes) +
         (storageInfo ? " · " + fmtFileSize(storageInfo.available) + " of browser storage free" : "") + "</p>"
       : "") +
-    '<div class="row"><button type="button" class="pill" data-action="rescan">⟳ Rescan project files</button>' +
+    '<div class="row"><button type="button" class="pill" data-action="rescan">' + icon("refresh") + ' Rescan project files</button>' +
     (installPrompt ? '<button type="button" class="pill accent" data-action="install">Install app</button>' : "") +
     "</div>" +
     check("Preload uploaded/linked sounds into memory for offline use",
@@ -1479,13 +1556,13 @@ function renderSettings() {
     "<li>⌫ BACKSPACE — panic stop all sounds</li><li>ESC — panic stop all sounds</li>" +
     "<li>↑ / ↓ — move standby (unlocked only)</li>" +
     "<li>Ctrl/⌘+Z — undo last GO in Show · undo cue edit elsewhere · Shift for redo</li>" +
-    "<li>Tile keys — set per sound in its cogwheel options</li></ul></div>";
+    "<li>Tile keys — set per sound in its options</li></ul></div>";
 
   html += '<div class="card"><h2>Show mode &amp; lock</h2>' +
     check("Lock automatically when I open Show view", "auto-lock", s.autoLockOnShow) +
     check("Keep the standby cue scrolled into view", "auto-scroll", s.autoScrollStandby) +
     check("Ask before deleting a cue", "confirm-delete", s.confirmDeleteCue) +
-    (state.locked ? "" : '<button type="button" class="pill standby" data-action="lock-now">🔒 Lock show now</button>') +
+    (state.locked ? "" : '<button type="button" class="pill standby" data-action="lock-now">' + icon("lock") + ' Lock show now</button>') +
     "</div>";
 
   html += '<div class="card"><h2>Standalone app</h2>' +
@@ -1495,7 +1572,7 @@ function renderSettings() {
     "save as files. Settings, shows, cues, and notes live in " +
     "<span class=\"mono\">settings/app-state.js</span>; audio lives in " +
     "<span class=\"mono\">sounds/</span>.</p>" +
-    '<button type="button" class="pill accent" data-action="download-zip">⬇ Download live-cue-board.zip</button></div>';
+    '<button type="button" class="pill accent" data-action="download-zip">' + icon("download") + ' Download live-cue-board.zip</button></div>';
   html += '<div class="card"><h2>Changelog</h2>' +
     '<p class="mono small dim">Live Cue Board ' + esc(APP_VERSION) + "</p>" +
     CHANGELOG.map(function (entry) {
@@ -1520,8 +1597,8 @@ function renderAddDialog() {
   var defaultPage = typeof selectedPage === "string" && selectedPage !== "all" && selectedPage !== "unfiled"
     ? selectedPage : "";
   var html = '<div class="overlay" data-action="close-dialog"><div class="dialog" role="dialog" aria-modal="true" aria-label="Add audio">';
-  html += '<div class="row"><h2 class="grow">⬆ Add audio</h2>' +
-    '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close add audio">✕</button></div>';
+  html += '<div class="row"><h2 class="grow">' + icon("upload") + ' Add audio</h2>' +
+    '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close add audio">' + icon("x") + '</button></div>';
   html += '<label class="field">Put them on page<select id="add-page">' + pageOptions(defaultPage) + "</select></label>";
   html += "<h3>From this device</h3>" +
     '<p class="small dim">Audio (MP3, WAV, M4A, OGG), any size. MP4/MOV/WebM files work too — ' +
@@ -1540,7 +1617,7 @@ function renderAddDialog() {
       html += '<p class="error" role="alert">' + esc(folderSyncError) + "</p>";
     }
   }
-  html += '<div class="dropzone" id="dropzone"><p class="small dim">⬆ Drag audio files here, or</p>' +
+  html += '<div class="dropzone" id="dropzone"><p class="small dim">' + icon("upload") + ' Drag audio files here, or</p>' +
     '<label class="pill accent" style="display:inline-block' +
     (folderBlocked() ? ";opacity:0.45" : "") + '">Choose audio files' +
     '<input type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.webm,.flac,.opus,.aif,.aiff,.mp4,.m4v,.mov" multiple data-action-change="add-local-files" style="display:none" aria-label="Choose audio files from this device"' +
@@ -1550,7 +1627,7 @@ function renderAddDialog() {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";
   });
   html += '<div style="border-top:1px solid var(--border);margin-top:1rem;padding-top:0.75rem">' +
-    '<label class="pill" style="display:inline-block">⬆ Import show file' +
+    '<label class="pill" style="display:inline-flex"> ' + icon("upload") + ' Import show file' +
     '<input type="file" accept=".json,application/json" data-action-change="import-show" style="display:none" aria-label="Import show file"></label>' +
     '<p class="small dim">Or load a whole show from a .cueboard.json file.</p></div>';
   return html + "</div></div>";
@@ -1558,8 +1635,8 @@ function renderAddDialog() {
 
 function renderOptionsDialog(sound) {
   var html = '<div class="overlay" data-action="close-dialog"><div class="dialog" role="dialog" aria-modal="true" aria-label="Options for ' + esc(sound.title) + '">';
-  html += '<div class="row"><h2 class="grow">⚙ ' + esc(sound.title) + "</h2>" +
-    '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close sound options">✕</button></div>';
+  html += '<div class="row"><h2 class="grow">' + icon("sliders") + " " + esc(sound.title) + "</h2>" +
+    '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close sound options">' + icon("x") + '</button></div>';
   html += '<label class="field">Name<input type="text" id="opt-title" maxlength="120" value="' + esc(sound.title) + '"></label>';
   html += '<label class="field">Note<textarea id="opt-note" rows="3" maxlength="500" ' +
     'aria-label="Note for ' + esc(sound.title) + '" ' +
@@ -1603,7 +1680,7 @@ function renderOptionsDialog(sound) {
     html += '<p class="error" role="alert">' + esc(err) + "</p>";
   });
   html += '<div class="row" style="margin-top:1rem">' +
-    '<span class="small dim grow">✓ Saves itself</span>' +
+    '<span class="small dim grow">' + icon("check") + ' Saves itself</span>' +
     '<button type="button" class="pill" data-action="sound-add-cue" data-id="' + esc(sound.id) + '">+ Add as cue</button>' +
     '<button type="button" class="pill" data-action="delete-sound" data-id="' + esc(sound.id) + '">' +
     (confirmAction === "delete-sound:" + sound.id ? "Delete sound?" : "Delete") + "</button></div>";
@@ -1654,11 +1731,11 @@ function render() {
   else html += renderSettings();
   html += "</div>";
   if (!state.locked && view === "board" && state.sounds.length) {
-    html += '<button type="button" class="add-fab" data-action="open-add" aria-label="Add audio">+</button>';
+    html += '<button type="button" class="add-fab" data-action="open-add" aria-label="Add audio">' + icon("plus") + '</button>';
   }
   if (statusMsg) {
     html += '<div class="toast" role="status"><span class="grow">' + esc(statusMsg) + "</span>" +
-      '<button type="button" class="icon-btn" data-action="dismiss-status" aria-label="Dismiss message">✕</button></div>';
+      '<button type="button" class="icon-btn" data-action="dismiss-status" aria-label="Dismiss message">' + icon("x") + '</button></div>';
   }
   if (dialog && dialog.type === "add") html += renderAddDialog();
   if (dialog && dialog.type === "options") {

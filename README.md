@@ -27,3 +27,16 @@ The hosted page, this download, and GitHub all run these same files.
 - Cues can fade in/out, crossfade into the next song, and count down.
   Tap a fade preset or drag the sliders — edits save themselves.
   Notes and a show log live in Show. Changelog is in Settings.
+
+## What's new in v1.0.4
+
+- Cleaner, more modern look: calmer colors, tidier spacing and type,
+  and proper icons instead of emoji. Same buttons, same places.
+- The standby cue and the next cue stand out more. GO and STOP are
+  clearer — STOP only turns solid red while something is playing.
+- Cue rows and soundboard tiles are easier to read at a distance.
+- Crossfade fixed: pressing GO near the end of a song no longer cuts
+  it off. It fades out over the time left while the next cue fades in.
+- Fades keep running even if you switch away from the tab mid-fade.
+- Nothing moved and nothing was removed. Your shows and sounds are
+  untouched.

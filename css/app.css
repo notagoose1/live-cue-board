@@ -915,3 +915,277 @@ button.stop:disabled:active { transform: none; }
   .header-icons { margin-left: auto; }
   .show-empty { margin-top: 1rem; }
 }
+
+/* ---------- modern polish (v1.0.4) ----------
+   One clean pass, nothing moved: neutral chrome so color means
+   state (amber standby, green GO/playing, red stop), squared-off
+   controls instead of pills everywhere, consistent stroke icons,
+   and a cue list that reads at a distance. */
+body {
+  font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system,
+    Roboto, sans-serif;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { letter-spacing: -0.02em; }
+.wrap { max-width: 74rem; }
+.ic {
+  display: inline-block;
+  width: 1.125em; height: 1.125em; flex: none;
+  vertical-align: -0.22em;
+  fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ic.fill { fill: currentColor; stroke: none; }
+.status-dot { color: var(--accent-ink); }
+
+/* Header: one calm bar, neutral segmented tabs. */
+header.bar {
+  gap: 0.625rem; padding-top: 0.625rem; padding-bottom: 0.625rem;
+  border-bottom-color: color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.tabs { border-radius: 0.75rem; padding: 0.25rem; gap: 0.125rem; }
+.tabs button {
+  border-radius: 0.5625rem; font-weight: 650; color: var(--dim);
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--surface-2); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.tabs .ic { width: 1.05em; height: 1.05em; }
+body.mobile-layout .tabs { border-radius: 0.875rem; }
+.shows-btn, .folder-chip { border-radius: 0.75rem; }
+.shows-btn { font-weight: 800; }
+.shows-icon { color: var(--dim); display: inline-flex; }
+.shows-chevron { display: inline-flex; color: var(--dim); }
+.folder-chip.action {
+  background: color-mix(in srgb, var(--standby) 15%, var(--surface));
+  color: var(--standby-ink);
+  border-color: color-mix(in srgb, var(--standby) 45%, var(--border));
+}
+.master { color: var(--dim); }
+.master .ic { width: 1.2em; height: 1.2em; }
+.master .mono { color: var(--dim); }
+.icon-btn { border-radius: 0.625rem; }
+.help-btn { color: var(--dim); font-size: 1.05rem; }
+.offline-badge { font-size: 0.78rem; }
+
+/* Buttons: rounded rectangles, one primary green, amber as a tint
+   (solid amber is saved for the standby cue itself). */
+.pill {
+  border-radius: 0.625rem; font-weight: 700; gap: 0.45rem;
+  border-color: color-mix(in srgb, var(--border) 85%, transparent);
+}
+.pill.standby {
+  background: color-mix(in srgb, var(--standby) 16%, var(--surface));
+  color: var(--standby-ink);
+  border-color: color-mix(in srgb, var(--standby) 50%, var(--border));
+}
+.pill.danger { border-width: 1px; border-radius: 0.625rem; }
+.panel-btn, .tc-btn, .undo-go-btn { border-radius: 0.625rem; }
+.panel-btn { background: var(--surface-2); font-weight: 650; }
+.tc-btn { font-weight: 750; }
+.fade-chip { border-radius: 0.5625rem; }
+.fade-chip.on {
+  background: color-mix(in srgb, var(--standby) 18%, var(--surface));
+  color: var(--standby-ink);
+  border-color: color-mix(in srgb, var(--standby) 55%, var(--border));
+}
+.kbd-inline { border-radius: 0.375rem; }
+@media (hover: hover) {
+  .pill:hover, .icon-btn:hover, .tile:hover, li.cue:hover,
+  .shows-btn:hover, .control-cue:hover {
+    border-color: color-mix(in srgb, var(--dim) 65%, var(--border));
+  }
+  .cue-main:hover {
+    background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  }
+  .tabs button:hover { color: var(--text); }
+}
+.pill:active, .icon-btn:active, .panel-btn:active,
+.tc-btn:active, .fade-chip:active { transform: scale(0.98); }
+
+/* Surfaces and fields. */
+.card, .cue-panel, .shows-panel, .help-card, .show-empty {
+  border-radius: 1rem;
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+.card { padding: 1.125rem; }
+.card h2 { font-size: 1.02rem; font-weight: 750; }
+.field { font-weight: 650; }
+.field input[type="text"], .field input[type="url"], .field select,
+.field textarea, input.text, select.text, .shows-create .text,
+.fade-exact input {
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--surface-2) 50%, var(--bg));
+  border-color: color-mix(in srgb, var(--border) 85%, transparent);
+}
+.empty { border-radius: 1rem; }
+.sound-row {
+  border-radius: 0.75rem;
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+}
+.control-cue { border-radius: 0.75rem; }
+.fade-editor, .countdown-editor, .show-check {
+  border-radius: 0.75rem;
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+}
+.cue-summary, .fade-note, .shows-empty, .help-blocked {
+  border-radius: 0.625rem;
+}
+.shows-row { border-radius: 0.625rem; }
+.shows-row.current {
+  outline: none;
+  box-shadow: inset 3px 0 0 var(--standby);
+  background: color-mix(in srgb, var(--standby) 8%, var(--surface-2));
+}
+.sound-search { border-radius: 0.75rem; padding-left: 0.75rem; }
+.sound-search button { border-radius: 0.5rem; }
+.start-steps li { border-radius: 0.625rem; }
+.start-steps li span { border-radius: 0.4375rem; }
+.show-empty { padding: 1.75rem; }
+.show-empty-title { font-weight: 800; letter-spacing: -0.025em; }
+.inspector-step span { border-radius: 0.5rem; }
+.log-kind { border-radius: 0.375rem; }
+.help-progress, .countdown-bar, .level-meter { border-radius: 999px; }
+
+/* Cue panel: the next cue is the biggest thing on the page. */
+.tc-value { font-size: 1.3rem; letter-spacing: 0.02em; }
+.tc-dot.running { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.next-kicker { letter-spacing: 0.14em; font-weight: 800; }
+.next-title {
+  font-size: 2rem; font-weight: 800; letter-spacing: -0.025em;
+  margin-top: 0.375rem;
+}
+.next-target { font-size: 0.95rem; }
+.hold-banner, .countdown-box {
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--standby) 10%, var(--surface-2));
+}
+.countdown-value { letter-spacing: 0.02em; }
+.now-playing-label { letter-spacing: 0.14em; }
+.now-row { padding: 0.55rem 0; }
+.level-meter { height: 0.4375rem; margin-top: 0.45rem; }
+
+/* Cue list: dense, readable rows; state shown with a solid
+   number block, a tint, and an edge bar — no pulsing. */
+ol.cues { gap: 0.4375rem; }
+li.cue {
+  border-radius: 0.75rem;
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+}
+li.cue.standby {
+  animation: none;
+  border-color: color-mix(in srgb, var(--standby) 70%, var(--border));
+  background: color-mix(in srgb, var(--standby) 7%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--standby);
+}
+li.cue.playing {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+li.cue.selected {
+  border-color: color-mix(in srgb, var(--standby) 70%, var(--border));
+  background: color-mix(in srgb, var(--standby) 5%, var(--surface));
+}
+li.cue.done { opacity: 0.55; }
+.cue-main { padding: 0.6875rem 0.8125rem; gap: 0.8125rem; }
+.cue-num {
+  min-width: 2.875rem; height: 2.875rem; border-radius: 0.5625rem;
+  font-size: 1.05rem; border: 1px solid var(--border);
+}
+li.cue.standby .cue-num, li.cue.playing .cue-num { border-color: transparent; }
+.kind-icon { display: inline-flex; color: var(--dim); }
+.cue-title { font-size: 1.06rem; font-weight: 750; letter-spacing: -0.01em; }
+.cue-meta { font-size: 0.84rem; margin-top: 0.1875rem; }
+.tag { border-radius: 0.375rem; padding: 0.1875rem 0.4375rem; }
+.follow-label {
+  font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.standby-btn { width: 3.25rem; }
+@media (hover: hover) { .standby-btn:hover { color: var(--standby-ink); } }
+.cue-move button { border-radius: 0.4375rem; }
+.progress { height: 0.25rem; }
+
+/* Soundboard tiles: tidy, one clear play state. */
+.tile {
+  border-width: 1px; border-radius: 0.875rem; min-height: 8.25rem;
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+.tile .play-glyph {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.625rem; height: 2.625rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+  color: var(--accent-ink); font-size: 1.15rem;
+}
+.tile.playing {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.tile.playing .play-glyph {
+  background: color-mix(in srgb, var(--stop) 16%, var(--surface-2));
+  color: var(--stop);
+}
+.tile-title { font-size: 1.06rem; font-weight: 750; margin-top: 0.6875rem; }
+.tile-meta { font-size: 0.76rem; margin-top: 0.3125rem; }
+.tile .hotkey { border-radius: 0.5rem; }
+.cog { border-radius: 0.625rem; display: inline-flex; align-items: center; justify-content: center; }
+@media (hover: hover) { .cog:hover { color: var(--text); } }
+
+/* GO / STOP console: GO is the loudest thing on screen; STOP is
+   quiet until something is actually playing, then it is solid red. */
+.console {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+  border-top-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+.console-next { font-size: 0.94rem; }
+.console-next .next-cue { letter-spacing: 0.08em; }
+.countdown-pill { border-radius: 0.5625rem; }
+button.go, button.stop { border-radius: 0.875rem; }
+button.go { box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 28%, transparent); }
+button.go:disabled { box-shadow: none; }
+button.go .go-word { font-weight: 850; letter-spacing: 0.08em; }
+button.go .go-sub { font-weight: 650; }
+button.stop { border: 1px solid transparent; }
+button.stop .stop-word { font-weight: 850; letter-spacing: 0.06em; }
+button.stop:disabled {
+  opacity: 1;
+  background: var(--surface-2);
+  color: color-mix(in srgb, var(--stop) 72%, var(--dim));
+  border-color: color-mix(in srgb, var(--stop) 35%, var(--border));
+}
+.add-fab {
+  border-radius: 1rem; background: var(--accent); color: var(--on-accent);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 1.5rem;
+}
+
+/* Dialogs and toast. */
+.overlay { background: rgba(4, 6, 10, 0.62); backdrop-filter: blur(4px); }
+.dialog { border-radius: 1.125rem; }
+.dropzone { border-radius: 0.875rem; }
+.toast { border-radius: 0.75rem; }
+.help-glyph { border-radius: 0.5625rem; border-width: 1px; color: var(--dim); }
+kbd.key { border-radius: 0.5625rem; }
+
+/* Sliders keep a thumb you can grab; track stays quiet. */
+input[type="range"]::-webkit-slider-runnable-track { height: 0.375rem; }
+input[type="range"]::-moz-range-track { height: 0.375rem; }
+
+/* Quiet scrollbars. */
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+/* Header stays on one row at laptop widths: the offline badge is
+   the first thing to give up its space, not the controls. */
+@media (min-width: 640px) and (max-width: 1399px) {
+  .net-badge { display: none; }
+  .tabs button { padding-left: 0.625rem; padding-right: 0.625rem; }
+  .shows-btn { flex-basis: 12rem; }
+  .master input[type="range"] { width: 4rem; }
+}
